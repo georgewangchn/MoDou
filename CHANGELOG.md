@@ -3,6 +3,67 @@
 本项目的全部显著变更记录在此。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.5.0] — 2026-12-25
+
+主题：**P6 余项 + P5 收口 + P7 决策绑定**（按继承审计 review 顺序 1→2→3
+落地）。设计依据见
+[docs/MODOU_继承审计与P5-P9开发计划.md](./docs/MODOU_继承审计与P5-P9开发计划.md)。
+
+### 新增（Experimental）
+
+- **确定性执行史信号**（`asr/assurance/checks.py`，P6）：自证完成
+  （done-by-self 且证据全为 manual_check 纯自声明或零证据）、秒级自证
+  （阈值冻结 300s）、born-agreed（frontmatter 声称拍板而 activity 无
+  `design_decided`）。三条均只产 `signals/` 案卷页事实供评佃员引用裁决，
+  **绝不自动成为 finding**；刻意收窄：自署但可验证的证据
+  （git_commit/test_result）是健康常态，不打信号。负样本入校准集
+  （T-A/T-H/T-K 必须静默）。
+- **校准集 v2 按真实板分布重建**：activity 日志 + `design_decided` 溯源
+  + 合成代码仓经工作树 `repos.yaml` 接线；新增 T-H（真 sha RESOLVED→
+  CLEAN）/T-I（幽灵 sha）/T-J（120 秒自证）/T-K（test 席位交接→CLEAN）；
+  注入 8 例 + 正常 3 例。
+- **repo 相对路径证据解析**（P6）：路径形 locator 板内未命中时经 item
+  映射代码仓 HEAD 二次解析，页面显式标注 unpinned；自由文本 ID 保持诚实
+  UNRESOLVED。**解析率指标**：dossier.meta / assessment.scope / report /
+  CLI 四层带分母输出（真实板 plumbing 27/80，34%）。
+- **P7 决策绑定**：`DecisionAdapter` 协议 + `moss` adapter 消费
+  **`moss-export@1` 文件导出**（不读 MOSS SQLite，统一方案 §3.1「不共享
+  内部数据库」）；派生版本只哈希承诺字段（status/progress 流转绝不伪装
+  新版本）并恒标 `version_source: derived`；绑定注册表
+  `.modou/decisions.yaml`（`--bindings`）+ `--moss-export` 对账；决策页
+  与确定性信号（版本漂移/期限违约/期限冲突/问责不一致）；`baseline_refs`
+  决策层置顶（D3 优先级）。契约交付文档《MODOU 最小决策契约 v1》。
+- **`modou/feedback@1.1`**：三完成态显式分离（`execution_completed`
+  标注为执行方声明 / `deliverable_accepted` / `decision_outcome`）+
+  `correlation_id`/`causation_id`（DEP §7.3 命名）+ `scope_limits`（采纳
+  政策的诚实分母）+ `decision` 绑定块；schema 发布
+  `schemas/modou/feedback-1.1.schema.json`。
+
+### 行为变更（模式 C）
+
+- **全局 `--decision-ref` 多 subject 直接 BLOCKED**：一个锚点盖整板是
+  类别错误；逐 subject 绑定走 `--bindings` 注册表。单 subject 运行不受
+  影响。
+- **逾期 `doing`/`blocked`（due_on 已过）入 T1 采样池**（此前 T2 永不进
+  默认巡检——继承审计 R2）。
+- 模式 A Assessment JSON 补 `schema_version`（`modou/assessment@1.0`）
+  与 `kind: "project"`（此前模式 C 有契约而模式 A 裸 dict）。
+
+### 契约
+
+- `schemas/modou/`：`assessment-c-1.0` / `assessment-a-1.0` /
+  `feedback-1.1` 三份 JSON Schema（closed world 防漂移）；契约测试用自携
+  最小结构校验器（不引新依赖），双形态 Assessment 与信封全部过检。
+
+### 文档
+
+- 《MODOU 最小决策契约 v1》：MOSS 侧最小字段集（P0：id/title/owner/
+  deadline；P1：version/acceptance_criteria）、`moss-export@1` 文件形态、
+  版本分代规则、三条不涉内部改造的请求。
+- 继承审计文档：P5 收口（simlab `/tmp` 已被系统清理，验收口径如实改为
+  仓内回归）、P6 余项完成、P7 增量完成并标注剩余（P6b/P7b）。
+- 联测清单 Draft 2 增补 E6（MOSS 决策导出）与派生版本采纳政策。
+
 ## [3.4.0] — 2026-12-25
 
 主题：**P5.1 hotfix + P6 增量一**——review 五项修正 + 执行史继承与

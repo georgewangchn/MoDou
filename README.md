@@ -13,7 +13,7 @@ Builder 只作为**被评估的执行插件**，不参与评估判定。
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-3.4.0-4CAF50?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.5.0-4CAF50?style=flat-square)](./CHANGELOG.md)
 [![CI](https://github.com/georgewangchn/MoDou/actions/workflows/ci.yml/badge.svg)](https://github.com/georgewangchn/MoDou/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](#)
@@ -180,7 +180,7 @@ asr assess --project my_project --no-analyzer
 | `asr doctor --project <dir>` | — | 环境预检（opencode / Python / 配置；含明文密钥告警） |
 | `asr assess --project <dir> [--spec <yaml>]` | A | 只读独立评估：四态 + 退出码；`--no-analyzer` 纯确定性；`--enable-verifier <name>` 挂验证器插件；`--decision-ref` / `--feedback-dir` 产出决策反馈 |
 | `asr run --project <dir> [--max-iterations N]` | B | 收敛插件（Builder → Tester → Analyzer） |
-| `asr board-assess --board <dir> [--design T…] [--item ID…] [--repo-map <file>]` | C | 影子两级偏差分析（只读）；`--no-llm` plumbing 模式；activity 执行史页 + `.ousheng/repos.yaml` 自动读取（`git_commit` 证据核验） |
+| `asr board-assess --board <dir> [--design T…] [--item ID…] [--repo-map <file>] [--bindings <file>] [--moss-export <file>]` | C | 影子两级偏差分析（只读）；`--no-llm` plumbing 模式；activity 执行史页 + `.ousheng/repos.yaml` 自动读取（`git_commit` 证据核验）；决策绑定注册表 + MOSS 导出对账 |
 | `asr board-calibrate --suite <dir> [--rounds 3]` | C | 注入校准（写回的唯一前置，全部轮次通过才算达标） |
 | `asr board-writeback --assessment <asm.json> [--execute] [--push]` | C | 纠偏写回（默认 dry-run；仅经官方 MCP；决策层 finding 路由 MOSS 通道不建单；指纹内容寻址幂等 + fp 黑名单；`--push` 经 `pull --rebase` 发布；脏克隆预检拒执行） |
 | `asr board-watch --board <dir> [--once] [--interval S] [--repo-map <file>]` | C | 定时影子巡检（cycle 隔离；last-run.json 非阻塞信号） |
@@ -261,7 +261,7 @@ MoDou/
 | 公共 API v1（`import asr`） | **Experimental** | 3.1.0；`modou/public-api@1`，`run` 保持 CLI-only |
 | 组织运行时 Adapter 协议 | **Experimental** | 3.1.0；第二个组织运行时接入 = 注册新 adapter，核心零改动 |
 | Verifier Plugin SDK | **Experimental** | 3.1.0；`--enable-verifier` / `modou.verifiers` entry-point；内置 `compile_check`；插件异常永不崩溃评估、永不促成 PASS |
-| MOSS 决策反馈通道 | **Experimental** | 3.2.0；`modou/feedback@1` 拉取式信封（不推送、无常驻）；三条流：决策结果 / 规格质量（仅 `BASELINE_DEFICIENT`·`SPEC_INCOMPLETE`·`TARGET_MISS` 进决策通道）/ 置信度 |
+| MOSS 决策反馈通道 | **Experimental** | 3.2.0 起；`modou/feedback@1.1` 拉取式信封（不推送、无常驻）：三完成态显式分离 + correlation/causation + `scope_limits`；三条流：决策结果 / 规格质量（仅 `BASELINE_DEFICIENT`·`SPEC_INCOMPLETE`·`TARGET_MISS` 进决策通道）/ 置信度。3.5.0 起消费侧落地：`moss-export@1` 决策导出 adapter + 绑定注册表（见[最小决策契约](./docs/MODOU_最小决策契约_v1.md)） |
 | Assurance Core（Contract Registry / Deviation Engine / Feedback Controller 等） | Planned | 方案文档 §6.2；`asr assess` 为最小可用子集 |
 | DEP 六对象与事件机制 | Planned | 按设计基线 §10 暂不做；跨系统集成经公共 API + adapter 协议 + 退出码契约实现 |
 
@@ -304,6 +304,7 @@ MoDou/
 | 🔒 [安全策略](./SECURITY.md) | 漏洞报告渠道与已知设计边界 |
 | 📐 [集成方案](./docs/MODOU_OuSheng_偏差分析集成方案.md) | 模式 C 设计基线（Final 1.0，硬约束四条） |
 | 🔍 [继承审计与 P5–P9 开发计划](./docs/MODOU_继承审计与P5-P9开发计划.md) | 上游（MOSS/OuSheng/真实板）代码核验、继承偏差实证与下一阶段路线 |
+| 🤝 [MODOU 最小决策契约 v1](./docs/MODOU_最小决策契约_v1.md) | 向 MOSS 提出的最小消费契约（`moss-export@1` 文件形态 + 版本分代规则） |
 | 🧪 [模拟测试报告](./docs/MODOU_模拟测试报告_12场景84轮.md) | 12 场景 × 84 轮端到端验证（真实 CLI 进程边界） |
 | 📡 [联测配合清单](./docs/MODOU_OuSheng_联测配合清单.md) | OuSheng / MOSS 联调阻塞项与场景约定 |
 | 📖 [技术报告 (v2.0)](./AI%20Software%20runtime%28ASR%29技术报告.md) | 系统架构、控制论优化体系、端到端验证（文件名为历史外链，保留） |

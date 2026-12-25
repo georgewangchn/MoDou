@@ -55,9 +55,10 @@ MoDou → MOSS 为**拉取式文件契约**（`modou/feedback@1` 信封，`--fee
 |---|---|---|
 | E1 | **`decision_ref` 编码格式** | MOSS 定义决策 ID+版本格式（如 `MOSS-DEC-…@vN`）；MoDou 全程透传不解释，出现在 spec YAML / Assessment / 信封三处 |
 | E2 | 拉取节奏与游标策略 | 建议决策评估触发时拉取（非常驻轮询）；信封文件名 `FB-*.json` 时间戳有序，目录扫描即游标 |
-| E3 | 采纳策略 | `INCONCLUSIVE` 与置信度 SHADOW 期的反馈建议一律人工核验（与「证据不足不默认 PASS」对称）；`reassessment_of` 链用于原地更新 |
-| E4 | 消费粒度 | L0 退出码（0/1/2）→ L1 反馈信封（主消费面）→ L2 Assessment 存档（审计证据链下钻） |
+| E3 | 采纳策略 | `INCONCLUSIVE` 与置信度 SHADOW 期的反馈建议一律人工核验（与「证据不足不默认 PASS」对称）；`reassessment_of` 链用于原地更新；**派生版本（`version_source: derived`）的漂移信号同此政策** |
+| E4 | 消费粒度 | L0 退出码（0/1/2）→ L1 反馈信封（主消费面，v1.1：三完成态 + correlation/causation + scope_limits）→ L2 Assessment 存档（审计证据链下钻） |
 | E5 | 规格质量反馈闭环确认 | 收到 `BASELINE_DEFICIENT`/`SPEC_INCOMPLETE` 后由 MOSS 修订决策/验收标准，经 OuSheng 重走执行 → MoDou 复验（`--reassess-of`） |
+| E6 | **`moss-export@1` 决策导出**（3.5.0 新增） | MoDou 消费契约见《MODOU 最小决策契约 v1》：一个文件、最小字段集（id/title/owner/deadline 优先，version/acceptance_criteria 次之）；MOSS 侧任一节奏落盘即可（现成 `export_json` 改形状，或运维脚本查库落文件——落文件即不违「不共享库」）。MOSS 未接出前，MoDou 用本地绑定注册表（`--bindings`）过渡，未对账显式标注 |
 
 三流分流说明（3.4.0 起为**路由表**）：`BASELINE_DEFICIENT`/`SPEC_INCOMPLETE`
 仅进决策通道（不建执行工单）；**`TARGET_MISS` 双路由**——信封 outcome 信号照送
