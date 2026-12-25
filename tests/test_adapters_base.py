@@ -35,7 +35,7 @@ def test_custom_adapter_registers_without_touching_core(tmp_path):
         def resolve_rev(self, board_dir, rev):
             return "deadbeef" * 5
 
-        def load_snapshot(self, board_dir, rev):
+        def load_snapshot(self, board_dir, rev, repo_map_override=None):
             return BoardSnapshot(board_dir=board_dir, rev=rev)
 
     register_adapter(FakeAdapter())

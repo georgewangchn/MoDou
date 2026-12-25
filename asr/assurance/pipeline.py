@@ -132,11 +132,14 @@ async def run_board_assessment(
     decision_ref: str | None = None,
     feedback_dir: Path | str | None = None,
     ledger_path: Path | str | None = None,
+    repo_map: Path | str | None = None,
 ) -> BoardAssessReport:
     board_dir = Path(board_dir)
     adapter = get_adapter(org)
     rev = adapter.resolve_rev(board_dir, rev)  # pin symbolic HEAD to its sha
-    snap = adapter.load_snapshot(board_dir, rev)
+    snap = adapter.load_snapshot(
+        board_dir, rev,
+        repo_map_override=Path(repo_map) if repo_map else None)
     gate_cfg = gate_cfg or GateConfig()
 
     graded = grade_board(snap, sample_rate=sample_rate)

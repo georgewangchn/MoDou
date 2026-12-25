@@ -218,9 +218,13 @@ def assess(project, spec, no_analyzer, verifiers, json_output,
               help="Write modou/feedback@1 envelopes per assessment for MOSS (pull-based; Experimental)")
 @click.option("--ledger", default=None, type=click.Path(),
               help="PM quality ledger for envelope confidence (default .modou/quality-ledger.jsonl)")
+@click.option("--repo-map", default=None, type=click.Path(exists=True),
+              help="System→code-repo mapping file for git_commit evidence checks "
+                   "(default: board working-tree .ousheng/repos.yaml)")
 def board_assess(board, as_of, designs, item_ids, sample_rate, rules_file,
                  rules_ref, no_llm, workdir, store_dir, reassess_of,
-                 converge_report, json_output, decision_ref, feedback_dir, ledger):
+                 converge_report, json_output, decision_ref, feedback_dir,
+                 ledger, repo_map):
     """绳上保证（模式 C）：对 OuSheng board 只读影子偏差分析。
 
     两级分析：decided design → item 级 + design 级聚合；T1 按 --sample-rate 抽样。
@@ -250,6 +254,7 @@ def board_assess(board, as_of, designs, item_ids, sample_rate, rules_file,
             decision_ref=decision_ref,
             feedback_dir=feedback_dir,
             ledger_path=ledger,
+            repo_map=repo_map,
         ))
     except (SnapshotError, ValueError) as e:
         click.echo(f"BLOCKED: {e}")
@@ -526,9 +531,11 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
               help="Write modou/feedback@1 envelopes per cycle for MOSS (Experimental)")
 @click.option("--ledger", default=None, type=click.Path(),
               help="PM quality ledger for envelope confidence (default .modou/quality-ledger.jsonl)")
+@click.option("--repo-map", default=None, type=click.Path(exists=True),
+              help="System→code-repo mapping file for git_commit evidence checks")
 def board_watch(board, store_dir, interval, once, no_fetch, designs,
                 sample_rate, rules_file, rules_ref, workdir,
-                feedback_dir, ledger):
+                feedback_dir, ledger, repo_map):
     """定时影子巡检（P4）：fetch→定 sha→评估→存档→趋势账本，循环。
 
     无人值守纪律：每周期隔离，任何失败记入周期日志后继续（BLOCKED 是周期
@@ -544,7 +551,8 @@ def board_watch(board, store_dir, interval, once, no_fetch, designs,
                   sample_rate=sample_rate, rules_file=rules_file,
                   rules_ref=rules_ref, workdir=workdir,
                   feedback_dir=feedback_dir,
-                  ledger_path=ledger or ".modou/quality-ledger.jsonl")
+                  ledger_path=ledger or ".modou/quality-ledger.jsonl",
+                  repo_map=repo_map)
     if once:
         s = _aio.run(run_cycle(1, Path(board).resolve(), store, **kwargs))
         click.echo(f"cycle {s.cycle} rev={s.rev[:10]} subjects={len(s.statuses)} "

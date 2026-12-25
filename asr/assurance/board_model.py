@@ -32,6 +32,23 @@ class EvidenceEntry:
 
 
 @dataclass
+class ActivityEvent:
+    """One execution-history event from the organization runtime's log.
+
+    The pinned snapshot is *state*; the activity log is *history* — who
+    created an item, who moved it to done, who authored each evidence entry.
+    These are exactly the facts an assurance runtime needs for the
+    independence discipline (self-declared completion vs independent
+    verification) and they must stay deterministic, never LLM-guessed.
+    """
+    ts: str = ""
+    actor: str = ""
+    action: str = ""
+    subject: str = ""       # work item id or design topic
+    detail: str = ""
+
+
+@dataclass
 class WorkItem:
     id: str
     path: str
@@ -79,6 +96,15 @@ class BoardSnapshot:
     roles: dict = field(default_factory=dict)
     work_items: dict[str, WorkItem] = field(default_factory=dict)
     designs: dict[str, DesignRecord] = field(default_factory=dict)
+    # Execution history (activity log at the pinned rev; tolerant — a board
+    # without an activity dir simply has no history) plus the system→code-repo
+    # map the evidence resolver uses for git_commit locators. The map is a
+    # working-tree convention (machine-local, typically git-ignored): its
+    # source path is recorded for honesty, never assumed authoritative.
+    activity: list[ActivityEvent] = field(default_factory=list)
+    activity_skipped: int = 0
+    repo_map: dict[str, str] = field(default_factory=dict)
+    repo_map_source: str = ""
 
     @property
     def decided_designs(self) -> dict[str, DesignRecord]:

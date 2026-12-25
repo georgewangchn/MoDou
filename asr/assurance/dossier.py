@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 
 import yaml
 
@@ -50,20 +51,33 @@ class Dossier:
         return "\n\n".join(out)
 
 
-def _resolve_locator(snapshot: BoardSnapshot, ev: EvidenceEntry) -> tuple[str, str]:
+def _resolve_locator(snapshot: BoardSnapshot, ev: EvidenceEntry,
+                     system: str = "") -> tuple[str, str]:
     """Resolve an evidence locator against the pinned board snapshot.
 
     Returns (status, content): status ∈ RESOLVED | UNRESOLVED.
-    Only board-internal paths are resolvable at P1; git commits need a
-    code-repo mapping (P2), external URLs stay unresolved — honestly noted.
+    Board-internal paths resolve via git show; bare SHAs resolve against the
+    system→code-repo map (working-tree ``.ousheng/repos.yaml`` convention,
+    machine-local — source recorded in the context page); external URLs stay
+    unresolved — honestly noted.
     """
     loc = ev.locator.strip()
     if not loc:
         return "UNRESOLVED", "empty locator"
     if _SHA_RE.match(loc):
-        return "UNRESOLVED", (
-            f"git commit {loc}: existence check requires code-repo mapping "
-            f"(system→repo), not available in this run")
+        repo = (snapshot.repo_map or {}).get(system or "", "")
+        if not repo:
+            return "UNRESOLVED", (
+                f"git commit {loc}: existence check requires code-repo mapping "
+                f"(system→repo), not available in this run")
+        proc = _git(Path(repo), "rev-parse", "--verify", "-q", f"{loc}^{{commit}}")
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return "UNRESOLVED", (
+                f"git commit {loc} not found in mapped repo "
+                f"({system}: {repo})")
+        show = _git(Path(repo), "show", "-s",
+                    "--format=%H%n%an <%ae>%n%ad%n%s", loc)
+        return "RESOLVED", _cap(show.stdout or f"commit {loc}")
     if loc.startswith(("http://", "https://", "ssh://")):
         return "UNRESOLVED", f"external locator not fetched: {loc}"
     # Board-internal path?
@@ -97,13 +111,28 @@ def _item_page(item: WorkItem) -> str:
 
 def _evidence_pages(snapshot: BoardSnapshot, item: WorkItem, pages: dict[str, str]) -> None:
     for i, ev in enumerate(item.evidence, start=1):
-        status, content = _resolve_locator(snapshot, ev)
+        status, content = _resolve_locator(snapshot, ev, system=item.system)
         pages[f"evidence/{item.id}/{i}"] = (
             f"type: {ev.type}\nlocator: {ev.locator}\nresult: {ev.result}\n"
             f"resolution: {status}\n--- content ---\n{content}")
 
 
-def _context_page(snapshot: BoardSnapshot, subject: str, kind: str, rules_ref: str | None) -> str:
+def _history_pages(snapshot: BoardSnapshot, item: WorkItem,
+                   pages: dict[str, str]) -> None:
+    """Deterministic execution-history page (who did what, when).
+
+    Only rendered when the board carries an activity log — absence is
+    itself recorded on the context page, not silently skipped."""
+    if not snapshot.activity:
+        return
+    from asr.assurance.history import derive_item_history
+    pages[f"history/{item.id}"] = derive_item_history(
+        snapshot.activity, item).to_page()
+
+
+def _context_page(snapshot: BoardSnapshot, subject: str, kind: str,
+                  rules_ref: str | None) -> str:
+    from asr.assurance.history import activity_summary
     return yaml.safe_dump({
         "as_of_commit": snapshot.rev,
         "board_project": snapshot.project.get("id"),
@@ -112,6 +141,7 @@ def _context_page(snapshot: BoardSnapshot, subject: str, kind: str, rules_ref: s
         "rules_ref": rules_ref,
         "assembled_at": datetime.now(UTC).isoformat(),
         "caps": {"page_bytes": PAGE_CAP_BYTES},
+        **activity_summary(snapshot),
     }, allow_unicode=True, sort_keys=False)
 
 
@@ -134,6 +164,7 @@ def build_design_dossier(snapshot: BoardSnapshot, design: DesignRecord,
         item = snapshot.work_items[iid]
         d.pages[f"tasks/{iid}"] = _cap(_item_page(item))
         _evidence_pages(snapshot, item, d.pages)
+        _history_pages(snapshot, item, d.pages)
         if item.contract:
             seam[iid] = {"system": item.system, "contract": item.contract,
                          "status": item.status, "evidence_count": len(item.evidence)}
@@ -141,6 +172,10 @@ def build_design_dossier(snapshot: BoardSnapshot, design: DesignRecord,
         d.pages["seam/contracts"] = yaml.safe_dump(seam, allow_unicode=True, sort_keys=False)
     if rules_text:
         d.pages["rules/ousheng"] = _cap(rules_text)
+    if snapshot.activity:
+        from asr.assurance.history import derive_design_provenance
+        d.pages[f"history/design/{design.topic}"] = derive_design_provenance(
+            snapshot.activity, design).to_page()
     d.pages["context"] = _context_page(snapshot, design.topic, "design", rules_ref)
     return d
 
@@ -153,6 +188,7 @@ def build_item_dossier(snapshot: BoardSnapshot, item: WorkItem,
     d.meta = {"item": item.id, "rev": snapshot.rev}
     d.pages[f"tasks/{item.id}"] = _cap(_item_page(item))
     _evidence_pages(snapshot, item, d.pages)
+    _history_pages(snapshot, item, d.pages)
     # Baseline hint: the item's own textual design anchor, if declared
     anchor = next((t for t in snapshot.decided_designs
                    if f"design:{t}" in (item.title + item.description)), None)

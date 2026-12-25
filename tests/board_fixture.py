@@ -115,3 +115,55 @@ def build_board(root: Path) -> Path:
     _git(board, "add", "-A")
     _git(board, "commit", "-q", "-m", "synth board")
     return board
+
+
+def add_activity(board: Path) -> Path:
+    """Append a realistic activity log to an existing fixture board.
+
+    Mirrors the real OuSheng shape: .ousheng/activity/<YYYY-MM>/<actor>.jsonl,
+    one JSON object per line, 9-digit fractional timestamps. Facts planted:
+    - T-101: created by data, evidence by the *test* seat, done by data
+      (self-done but independently evidenced — the legitimate pattern);
+    - BUG-201: created, transitioned to done in seconds, zero evidence,
+      all by its own assignee (the self-certification pattern);
+    - design "layered": decided via a design_decided activity by pm.
+    """
+    import json as _json
+
+    d = board / ".ousheng/activity/2026-11"
+    d.mkdir(parents=True, exist_ok=True)
+    rows = {
+        "data": [
+            {"ts": "2026-11-01T10:00:00.100000000+08:00", "actor": "data",
+             "action": "created", "work_item": "T-101", "detail": "type=feature"},
+            {"ts": "2026-11-01T10:00:05.200000000+08:00", "actor": "data",
+             "action": "status_changed", "work_item": "T-101",
+             "detail": "backlog -> ready"},
+            {"ts": "2026-11-02T10:00:00.300000000+08:00", "actor": "test",
+             "action": "evidence_added", "work_item": "T-101",
+             "detail": "test_result pytest 12 passed"},
+            {"ts": "2026-11-02T11:00:00.400000000+08:00", "actor": "data",
+             "action": "status_changed", "work_item": "T-101",
+             "detail": "testing -> done"},
+            {"ts": "2026-11-01T12:00:00.500000000+08:00", "actor": "ui",
+             "action": "created", "work_item": "BUG-201", "detail": "type=bug"},
+            {"ts": "2026-11-01T12:00:01.600000000+08:00", "actor": "ui",
+             "action": "status_changed", "work_item": "BUG-201",
+             "detail": "backlog -> ready"},
+            {"ts": "2026-11-01T12:00:02.700000000+08:00", "actor": "ui",
+             "action": "status_changed", "work_item": "BUG-201",
+             "detail": "doing -> done"},
+        ],
+        "pm": [
+            {"ts": "2026-09-23T10:07:20.422413000+08:00", "actor": "pm",
+             "action": "design_decided", "work_item": "layered",
+             "detail": "draft -> agreed"},
+        ],
+    }
+    for actor, entries in rows.items():
+        with (d / f"{actor}.jsonl").open("a") as fh:
+            for e in entries:
+                fh.write(_json.dumps(e, ensure_ascii=False) + "\n")
+    _git(board, "add", "-A")
+    _git(board, "commit", "-q", "-m", "activity log")
+    return board

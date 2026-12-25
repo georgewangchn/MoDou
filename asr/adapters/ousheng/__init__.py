@@ -20,8 +20,9 @@ class OushengAdapter:
     def resolve_rev(self, board_dir: Path, rev: str) -> str:
         return resolve_rev(board_dir, rev)
 
-    def load_snapshot(self, board_dir: Path, rev: str) -> BoardSnapshot:
-        return load_snapshot(board_dir, rev)
+    def load_snapshot(self, board_dir: Path, rev: str,
+                      repo_map_override: Path | None = None) -> BoardSnapshot:
+        return load_snapshot(board_dir, rev, repo_map_override=repo_map_override)
 
 
 def ensure_registered() -> OushengAdapter:

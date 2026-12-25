@@ -11,6 +11,7 @@ than silently vanishing from it.
 """
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import yaml
 
 from asr.assurance.board_model import (
     DESIGN_DECIDED_STATUSES,
+    ActivityEvent,
     BoardSnapshot,
     DesignRecord,
     EvidenceEntry,
@@ -26,16 +28,17 @@ from asr.assurance.board_model import (
 from asr.git_read import git_read
 
 __all__ = [
-    "SnapshotError", "load_snapshot", "resolve_rev",
+    "SnapshotError", "load_snapshot", "load_repo_map", "resolve_rev",
     "BoardSnapshot", "DesignRecord", "EvidenceEntry", "WorkItem",
-    "DESIGN_DECIDED_STATUSES", "WORK_DIR", "DESIGN_DIR", "ACTORS_DIR",
-    "SUPPORTED_WORK_SCHEMA",
+    "ActivityEvent", "DESIGN_DECIDED_STATUSES", "WORK_DIR", "DESIGN_DIR",
+    "ACTORS_DIR", "ACTIVITY_DIR", "SUPPORTED_WORK_SCHEMA",
 ]
 
 # Board layout (OuSheng v0.3 runtime, schema_version=2 work items)
 WORK_DIR = ".ousheng/work"
 DESIGN_DIR = ".ousheng/designs"
 ACTORS_DIR = ".ousheng/actors"
+ACTIVITY_DIR = ".ousheng/activity"
 
 SUPPORTED_WORK_SCHEMA = 2
 
@@ -154,7 +157,62 @@ def _parse_design(topic: str, path: str, text: str) -> DesignRecord:
     return d
 
 
-def load_snapshot(board_dir: Path | str, rev: str = "HEAD") -> BoardSnapshot:
+def _parse_activity(board_dir: Path, rev: str, snap: BoardSnapshot) -> None:
+    """Load the execution-history log at the pinned rev (tolerant).
+
+    OuSheng writes ``.ousheng/activity/<YYYY-MM>/<actor>.jsonl``. A board
+    without the directory simply has no history; malformed lines are skipped
+    and counted (skew is visible in the dossier context page, never hidden).
+    """
+    for path in _list_files(board_dir, rev, ACTIVITY_DIR):
+        if not path.endswith(".jsonl"):
+            continue
+        for line in _read_file(board_dir, rev, path).splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                d = json.loads(line)
+            except json.JSONDecodeError:
+                snap.activity_skipped += 1
+                continue
+            if not isinstance(d, dict):
+                snap.activity_skipped += 1
+                continue
+            snap.activity.append(ActivityEvent(
+                ts=str(d.get("ts") or ""),
+                actor=str(d.get("actor") or ""),
+                action=str(d.get("action") or ""),
+                subject=str(d.get("work_item") or ""),
+                detail=str(d.get("detail") or ""),
+            ))
+
+
+def load_repo_map(board_dir: Path | str,
+                  override: Path | str | None = None) -> tuple[dict[str, str], str]:
+    """System → local code-repo path, from the board's working tree.
+
+    OuSheng itself keeps this mapping in ``.ousheng/repos.yaml`` (machine
+    local, git-ignored by convention) and uses it to verify ``git_commit``
+    evidence at add time — MoDou inherits the same convention instead of
+    inventing a second mapping format. ``override`` points at an alternative
+    mapping file (CI / synthetic boards). Missing file → empty map, honestly
+    recorded: git_commit locators then stay UNRESOLVED.
+    """
+    src = Path(override) if override else Path(board_dir) / ".ousheng" / "repos.yaml"
+    if not src.exists():
+        return {}, str(src)
+    try:
+        data = yaml.safe_load(src.read_text()) or {}
+    except yaml.YAMLError:
+        return {}, str(src)
+    if not isinstance(data, dict):
+        return {}, str(src)
+    return {str(k): str(v) for k, v in data.items() if isinstance(v, str)}, str(src)
+
+
+def load_snapshot(board_dir: Path | str, rev: str = "HEAD",
+                  repo_map_override: Path | str | None = None) -> BoardSnapshot:
     """Load a pinned board snapshot. Raises SnapshotError on any structural problem."""
     board_dir = Path(board_dir)
     if not board_dir.exists():
@@ -196,6 +254,10 @@ def load_snapshot(board_dir: Path | str, rev: str = "HEAD") -> BoardSnapshot:
             continue
         topic = path[len(DESIGN_DIR) + 1:-len("/design.md")]
         snap.designs[topic] = _parse_design(topic, path, _read_file(board_dir, rev, path))
+
+    # Execution history + evidence repo map (both tolerant, both sourced)
+    _parse_activity(board_dir, rev, snap)
+    snap.repo_map, snap.repo_map_source = load_repo_map(board_dir, repo_map_override)
 
     if not snap.work_items:
         raise SnapshotError(f"no work items found under {WORK_DIR}/ at {rev}")

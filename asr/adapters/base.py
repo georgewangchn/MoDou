@@ -29,8 +29,14 @@ class OrganizationAdapter(Protocol):
         """Pin a symbolic rev (HEAD) to its immutable sha."""
         ...
 
-    def load_snapshot(self, board_dir: Path, rev: str) -> BoardSnapshot:
-        """Load and validate the board at an immutable revision, fail-loud."""
+    def load_snapshot(self, board_dir: Path, rev: str,
+                      repo_map_override: Path | None = None) -> BoardSnapshot:
+        """Load and validate the board at an immutable revision, fail-loud.
+
+        ``repo_map_override`` (optional) points at a system→code-repo mapping
+        file; without it adapters use their own convention (OuSheng: the
+        board's working-tree ``.ousheng/repos.yaml``).
+        """
         ...
 
 
