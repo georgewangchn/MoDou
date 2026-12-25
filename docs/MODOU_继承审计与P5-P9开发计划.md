@@ -78,14 +78,14 @@
 原则：**继承权威源的真实形态，经 adapter，带显式来源；不对上游提"为我加字段"的要求（硬约束一 + OuSheng 铁律 E3）。**
 
 - **D1 契约层**：MoDou 自持 JSON Schema（`assessment@1.1`、`feedback@1.1`、`decision-binding@1`、`correction-request@1`），字段名对齐统一方案 §4.3/§5.3/§5.5/§7.3（`decision_id/decision_version/task_id/execution_id/evidence_id/assessment_id/correction_id/correlation_id/causation_id`）。不建总线；将来 DEP 仓库出现，这些即 MoDou adapter schema。Planned。
-- **D2 决策绑定**：中立 `DecisionRecord` + `DecisionAdapter` 协议（对称于 `OrganizationAdapter`）；`moss` adapter 读现形态（owner/deadline/raw_statement），版本=内容哈希并标 `version_source: derived`（诚实：派生非权威）；绑定注册表 `.modou/decisions.yaml`（design/item→决策 id+版本）落 MoDou 侧。逐 subject 绑定；全局 flag 仅单 subject 时允许。Planned（P7）。
+- **D2 决策绑定**：中立 `DecisionRecord` + `DecisionAdapter` 协议（对称于 `OrganizationAdapter`）。**存储契约 = 导出文件**（拉取式 JSON，对称于 feedback 通道）——不直读 MOSS 的 `governance.db`（SQLite 全量重写，直读即共享内部数据库，违统一方案 §3.1；MOSS `export_json` 已在但零调用，CLI `sync` 为 stub，文件契约待 MOSS 侧确认）。**派生版本只哈希承诺字段**（title/owner/deadline/raw_statement），排除 status/progress/last_update_at——状态流转不得伪装成新决策版本（否则 T18 误报）；派生版本 ≠ 决策修订，T18/T19 只靠注册表 v1→v2 模拟。绑定注册表 `.modou/decisions.yaml` 是 operator 声明而非权威：须带 provenance 记入 assessment 快照、MOSS adapter 可用时对账、显式过期规则；不得静默覆盖 Decision Contract 验收标准。Planned（P7）。
 - **D3 基准分层与优先级**：`baseline_refs[].layer ∈ {decision, execution, governance}`；优先级 决策验收标准 > 执行契约 > design 义务 > 项目 spec；冲突 → `BASELINE_DEFICIENT(conflict)`。跟随 `doc:` 指针按标题分块（8KB 页上限内）。Planned（P7）。
-- **D4 指纹内容寻址**：`H(subject, code, 基准内容摘要, 证据内容摘要)`——item：声明摘要（含 status/revision）+ 证据列表摘要；design：design 内容摘要 + 承接项聚合摘要。永不用整板 sha。**Implemented（P5，CHANGELOG 3.3.0）。**
-- **D5 执行史继承**：adapter 快照读 activity → 派生事实（`done_by`、`evidence_authors`、`self_evidence_ratio`、`lifecycle_seconds`、`design_decided_by_tool`）→ `history/<ID>` 案卷页 + 确定性检查（自证 done、秒级 done、agreed 无 decide 记录）；`doing/blocked` 逾期项入分级。Planned（P6）。
-- **D6 证据解析**：读工作树 `.ousheng/repos.yaml` + `--repo-map` 覆盖；`git_commit` 四项核验（存在/是分支祖先/触及路径 ∩ system/信息引用 item）；输出带分母的 `evidence_resolution_rate`。Planned（P6）。
-- **D7 写回修正**：决策层码默认排除（**Implemented，P5**）；干净克隆预检 + `pull --rebase → push`（**Implemented，P5**，`--push` 显式开启）；`ErrExists` 先核指纹再认领（Planned，P8）；去重与三态生命周期以板为准（扫 `detected_by: modou`，Planned P8）；`CorrectionSink` 协议下沉 adapter（Planned P8）；复验产出 `RESOLVED/STILL_DEVIATED`（Planned P8）。
+- **D4 指纹内容寻址**：`H(subject, code, 基准内容摘要, 证据内容摘要)`——item：声明摘要（**不含 CAS 令牌 revision 与责任字段**——report_progress/assign 等无关更新不得轮换指纹）+ 证据列表摘要；design：design 内容摘要 + 承接项聚合摘要。永不用整板 sha。**Implemented（3.3.0；3.4.0 补账本分代与 CAS 剔除，见 §5 P5.1）**。
+- **D5 执行史继承**：adapter 快照读 activity → 派生事实（`done_by`、`done_by_self`、`evidence_authors`、`self_evidence_ratio`、`lead_time_seconds`、`design_decided_by_tool`）→ `history/<ID>`、`history/design/<topic>` 案卷页。**增量一 Implemented（3.4.0，Experimental）**：真实板 2259 事件零丢弃、born-agreed 4/8 确认、model-config-ownership「手写落地」误报由确定性事实排除；**余项 Planned**：确定性检查（自证 done/秒级 done/agreed 无 decide 记录）必须配**合法快完成与 test 席位交接负样本**进校准集 v2，阈值冻结后方可入判定；`doing/blocked` 逾期项入级（级位/T2 之外的 Cap/未覆盖声明需先拍板）。
+- **D6 证据解析**：读工作树 `.ousheng/repos.yaml` + `--repo-map` 覆盖；`git_commit` 核验。**增量一 Implemented（3.4.0，Experimental）**：存在性 + 作者/日期/主题落页（真实板 135/135 全 RESOLVED，此前 0）；**余项 Planned**：是分支祖先/触及路径 ∩ system/信息引用 item 三项核验；`document`/`test_result`/`log` 的 repo 相对路径解析（真实板该三类仍有大量 UNRESOLVED，locator 多指向代码仓路径）；`evidence_resolution_rate` 带分母指标输出。
+- **D7 写回修正**：路由表——`BASELINE_DEFICIENT`/`SPEC_INCOMPLETE` 仅进决策通道（不建执行工单）；`TARGET_MISS` **双路由**（信封 outcome 信号 + 执行写回，缺端到端证据是可执行缺口）——**Implemented（3.4.0）**；干净克隆预检（tracked 修改 + `.ousheng/` 下 untracked；根目录 untracked 不误拒）+ attached branch 前置——**Implemented**；`--push`（pull --rebase → push）+ `assert_synced_clone`（本地领先 origin 即拒，绝不以 MoDou 名义发布他人提交）——**Implemented**；`ErrExists` 先核指纹再认领（Planned，P8）；去重与三态生命周期以板为准（扫 `detected_by: modou`，Planned P8）；`CorrectionSink` 协议下沉 adapter（Planned P8）；复验产出 `RESOLVED/STILL_DEVIATED`（Planned P8）。
 - **D8 审计**：存档案卷全文、LLM 原文、模型标识、协议版本、prompt 哈希；偏差码注册表带全量元数据与路由（decision/execution）；统一模式 A/C 模型。Planned（P8）。
-- **D9 信封 v1.1**：显式三完成态（`execution_completed` 标注为执行方声明 / `deliverable_accepted` / `decision_outcome`）+ `scope_limits` + correlation/causation。Planned（P7）。
+- **D9 信封 v1.1**：显式三完成态（`execution_completed` 标注为执行方声明，来源 activity 派生 / `deliverable_accepted` / `decision_outcome`）+ `scope_limits` + correlation/causation。Planned（P7）。
 
 ---
 
@@ -93,9 +93,10 @@
 
 | 阶段 | 内容 | 时间盒 | 验收 |
 |---|---|---|---|
-| **P5 契约对齐**（进行中：本批四项已完成——指纹/路由/project.id/push，均带回归测试） | D4 指纹内容寻址；写回排除决策层码；嵌套 project.yaml；`--push` + 干净克隆预检。余项：模式 A 加 `schema_version`；schema 文件 + 契约测试；README「CALIBRATED」改口 | 3 天 | 无关提交指纹不变/证据变更指纹变（测试）；真实板只读跑通 `board=tide-datax`；S8 场景全过；push 往返在本地 bare remote 复验 |
-| **P6 执行史与证据** | D5 activity 继承；D6 repo 映射 + commit 核验；`doc:` 分块；`superseded` 处理；分级修正；校准集 v2 按真实板分布重建；真实板影子复跑对比 PMMARK | 1–2 周 | 注入检出 100%×3 轮（新分布）；解析率出带分母指标；born-agreed 类误报消失或可解释 |
-| **P7 决策绑定** | D2 + D3 + D9；DEADLINE/ACCOUNTABILITY 确定性检查；校准集加 T18/T19（版本变更模拟）；交付 MOSS 侧《MoDou 最小决策契约》 | 1 周 | T04/T18/T19 场景检出；无绑定时如实 `provenance: none` |
+| **P5 契约对齐** ✅（3.3.0 + P5.1 hotfix 3.4.0） | D4 指纹内容寻址（含 CAS 剔除 + 账本分代）；写回路由表（A5）；嵌套 project.yaml；`--push` + 干净/同步克隆预检。**仍欠**：模式 A 加 `schema_version`；JSON Schema 文件 + 契约测试；simlab 场景收编入仓（现引用 `/tmp` 产物，验收不可复现） | 余项 1–2 天 | ✅ 无关提交指纹不变/证据变更指纹变（`tests/test_board_fingerprint.py`）；真实板只读跑通 `board=tide-datax`（plumbing 全管线）；push 往返在本地 bare remote 复验（`tests/test_board_transport.py`） |
+| **P5.1 hotfix** ✅（review 五项，3.4.0） | A1 账本按指纹分代（旧 21 条自动失效，校准诚实退 SHADOW）；A2 脏判定收窄到写门影响面（根目录 untracked 不误拒）；A3 声明摘要剔 CAS 令牌；A4 `assert_synced_clone` + attached branch；A5 TARGET_MISS 双路由 | 0.5 天 | ✅ `tests/test_board_calibration.py::test_ledger_ignores_legacy_scheme_marks` 等 13 项新回归 |
+| **P6 执行史与证据** 增量一 ✅（3.4.0，Experimental） | activity 快照读 + `history.py` 派生 + 案卷 history 页（item/design provenance）；`.ousheng/repos.yaml` 工作树自动读 + `--repo-map` + `git_commit` 存在性核验。**余项**（见 D5/D6）：确定性检查 + 负样本 + 校准集 v2（含合成代码仓 fixture、合法快完成负样本、`doing/blocked` 分级拍板）+ repo 相对路径解析 + 解析率指标 | 余项 1–2 周 | ✅ 真实板：2259 事件零丢弃；git_commit 135/135 RESOLVED（此前 0）；born-agreed 4/8 确认；余项验收维持原表 |
+| **P7 决策绑定** | D2（**文件导出契约，不读 SQLite**；派生版本只哈希承诺字段）+ D3 + D9；DEADLINE/ACCOUNTABILITY 确定性检查；校准集加 T18/T19（注册表 v1→v2 模拟）；交付 MOSS 侧《MoDou 最小决策契约》 | 1 周 | T04/T18/T19 场景检出；无绑定时如实 `provenance: none` |
 | **P8 纠偏闭环与审计** | D7 板权威去重 + 三态 + `ErrExists` 核指纹 + `CorrectionSink` 下沉；D8 存档；真 `ousheng-mcp` 契约测试 | 1 周 | 重复巡检零重复项；任意 finding 可回放输入；S8 在真服务端过 |
 | **P9 统一测试集对账** | 统一方案 §9.1 T01–T20 映射；补确定性项 T06/T07/T14/T15；其余显式标「阻塞于上游」 | 持续 | 覆盖矩阵入 README，不虚报 |
 
@@ -125,5 +126,11 @@
 ## 8. 纪律
 
 - 本计划不放松任何既有铁律：评估只读、退出码 0/1/2、校准达标为写回唯一前置、状态标注 Implemented/Experimental/Planned。
-- 指纹算法变更是**用户可见行为变更**：旧档指纹与新算法不兼容（去重账本一次性重置），复跑评估即重新盖章——已在 CHANGELOG 3.3.0 声明。
+- 指纹算法变更（3.3.0）是**用户可见行为变更**且**带账本分代**（3.4.0）：旧档/旧账本指纹与 `content-v1` 不兼容，质量账本旧代条目自动失效（precision 与 fp 黑名单只认当前代），PM 需按新指纹重标后校准裁决才可能回到 CALIBRATED——已在 CHANGELOG 声明。
 - 本文档随各阶段推进更新状态列；每阶段验收不达标即停，停在影子模式是合法终态。
+
+## 9. 实测记录（真实板 tide-datax @e056987c，只读）
+
+- P5：`board-assess --no-llm` 全管线 8 designs → INCONCLUSIVE（plumbing 诚实态），`board=tide-datax`（嵌套 project.yaml 修复前为目录名）。
+- P5.1：`.ousheng/.gitignore`（`me`/`repos.yaml`）实证——收窄后的脏判定在真实 macOS 克隆（`?? .DS_Store`）可执行；质量账本 21 条旧代标记（19 tp / 2 fp）按分代规则自动失效。
+- P6 增量一：activity 2259 事件零丢弃（status_changed 866 / evidence_added 892 / created 218 / design_decided 5）；`git_commit` 证据 135/135 RESOLVED（修复前 0，映射源 = 板上工作树 `repos.yaml`）；design provenance：4/8 agreed 无 `design_decided` 记录（doc-lifecycle / layered-data-dev / mq-datalayer / om-data-plane），model-config-ownership 有记录（其 activity 时间戳与 frontmatter `decided_at` 微秒级一致）——PMMARK 对其「born-agreed 手写落地」的判定被确定性事实推翻，属疑似误报。

@@ -3,6 +3,60 @@
 本项目的全部显著变更记录在此。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.4.0] — 2026-12-25
+
+主题：**P5.1 hotfix + P6 增量一**——review 五项修正 + 执行史继承与
+`git_commit` 证据解析。设计依据与真实板实测见
+[docs/MODOU_继承审计与P5-P9开发计划.md](./docs/MODOU_继承审计与P5-P9开发计划.md)。
+
+### 修复（行为变更，模式 C）
+
+- **账本按指纹方案分代**：QualityLedger 条目带 `fingerprint_scheme`
+  （`content-v1`），precision 与 fp 黑名单只认当前代——3.3.0 前的 21 条
+  PM 标记（19 tp / 2 fp）自动失效，校准裁决诚实退回 SHADOW，直至 PM 按
+  新指纹重标（指标不可测→不写回）。此前黑名单失配意味着已标 fp 的
+  finding 可能被重新写回。
+- **指纹声明摘要剔除 CAS 令牌与责任字段**：`revision`（每次更新都递增，
+  含 report_progress/assign）与 assignee/priority 等不再参与摘要——无关
+  编辑不再轮换指纹；摘要 = 声明字段（标题/描述/状态/期限/契约/依赖）。
+- **写回预检修正与补强**：脏判定收窄到写门真实影响面（tracked 修改 +
+  `.ousheng/` 下 untracked；根目录 untracked 如 macOS `.DS_Store` 不再
+  误拒真实克隆）；`--execute` 一律要求 attached branch；`--push` 追加
+  `assert_synced_clone`（本地领先 origin 即拒——绝不以 MoDou 名义发布
+  他人未推送提交；无 origin 引用即 fail-loud）。
+- **路由表**：`TARGET_MISS` 双路由——信封 outcome 信号照送 MOSS，同时
+  恢复执行写回资格（缺端到端证据是执行方可补的缺口；此前被排除后无任何
+  去处）。写回排除集收窄为 `BASELINE_DEFICIENT`/`SPEC_INCOMPLETE`。
+- **审计链**：finding.subject 盖章 item revision；未知 subject 的 rev 回退
+  显式记入 `scope.fingerprint_fallback_subjects`（不再静默）。
+
+### 新增（Experimental）
+
+- **执行史继承（P6 增量一）**：adapter 快照读 `.ousheng/activity/<月>/<actor>.jsonl`
+  （容错解析，丢弃计数落 context 页）→ `asr/assurance/history.py` 确定性
+  派生 `done_by`/`done_by_self`/`evidence_authors`/`self_evidence_ratio`/
+  `lead_time_seconds`/`design_decided_by_tool` → 案卷 `history/<ID>` 与
+  `history/design/<topic>` 页。真实板 2259 事件零丢弃；「born-agreed 手写
+  落地」类判断从 LLM 猜测变为事实（model-config-ownership 的 PMMARK 判定
+  被其 design_decided 活动时间戳推翻）。
+- **`git_commit` 证据解析**：自动读板上工作树 `.ousheng/repos.yaml`
+  （OuSheng 自身的 system→repo 映射约定）+ `--repo-map` 覆盖
+  （`board-assess`/`board-watch`）；SHA 定位符在映射仓内做存在性核验，
+  作者/日期/主题落证据页，来源记 context 页。真实板 135/135 全 RESOLVED
+  （此前全部 UNRESOLVED，见联测清单 A4 关闭）。
+
+### 文档
+
+- 《MODOU 继承审计与 P5-P9 开发计划》按 review 修订：D2 改文件导出契约
+  （不读 MOSS SQLite，违统一方案 §3.1）、派生版本只哈希承诺字段、绑定
+  注册表 provenance/对账/过期规则、P6 余项细节（合成代码仓 fixture、合法
+  快完成负样本、`doing/blocked` 分级拍板）、P5 余项与 simlab 收编；新增
+  §9 真实板实测记录。
+- 《MODOU × OuSheng 联测配合清单》Draft 2：A2 降级（代码级核验兼容）、
+  A4 自解关闭、B3/B4 关闭或降级、B6 账本分代提醒、新增 C2 写回发布与
+  预检（push 责任方确认）、MOSS 节改 E 并记录 TARGET_MISS 双路由；修复
+  Draft 1 的重复 D 节编号。
+
 ## [3.3.0] — 2026-12-25
 
 主题：**P5 契约对齐**——继承审计落档 + 写回/指纹四项修正。设计依据与

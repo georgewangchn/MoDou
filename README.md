@@ -13,7 +13,7 @@ Builder 只作为**被评估的执行插件**，不参与评估判定。
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-3.3.0-4CAF50?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.4.0-4CAF50?style=flat-square)](./CHANGELOG.md)
 [![CI](https://github.com/georgewangchn/MoDou/actions/workflows/ci.yml/badge.svg)](https://github.com/georgewangchn/MoDou/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](#)
@@ -180,10 +180,10 @@ asr assess --project my_project --no-analyzer
 | `asr doctor --project <dir>` | — | 环境预检（opencode / Python / 配置；含明文密钥告警） |
 | `asr assess --project <dir> [--spec <yaml>]` | A | 只读独立评估：四态 + 退出码；`--no-analyzer` 纯确定性；`--enable-verifier <name>` 挂验证器插件；`--decision-ref` / `--feedback-dir` 产出决策反馈 |
 | `asr run --project <dir> [--max-iterations N]` | B | 收敛插件（Builder → Tester → Analyzer） |
-| `asr board-assess --board <dir> [--design T…] [--item ID…]` | C | 影子两级偏差分析（只读）；`--no-llm` plumbing 模式 |
+| `asr board-assess --board <dir> [--design T…] [--item ID…] [--repo-map <file>]` | C | 影子两级偏差分析（只读）；`--no-llm` plumbing 模式；activity 执行史页 + `.ousheng/repos.yaml` 自动读取（`git_commit` 证据核验） |
 | `asr board-calibrate --suite <dir> [--rounds 3]` | C | 注入校准（写回的唯一前置，全部轮次通过才算达标） |
 | `asr board-writeback --assessment <asm.json> [--execute] [--push]` | C | 纠偏写回（默认 dry-run；仅经官方 MCP；决策层 finding 路由 MOSS 通道不建单；指纹内容寻址幂等 + fp 黑名单；`--push` 经 `pull --rebase` 发布；脏克隆预检拒执行） |
-| `asr board-watch --board <dir> [--once] [--interval S]` | C | 定时影子巡检（cycle 隔离；last-run.json 非阻塞信号） |
+| `asr board-watch --board <dir> [--once] [--interval S] [--repo-map <file>]` | C | 定时影子巡检（cycle 隔离；last-run.json 非阻塞信号） |
 | `asr board-trend [--store-dir <dir>]` | C | 趋势汇总（状态分布 / 偏差直方 / 复发与解决指纹） |
 | `asr board-mark --assessment <asm> --verdict tp\|fp --by pm` | C | PM 抽检标记（precision 账本，写回资格数据源） |
 | `asr feedback-export --assessment <asm.json> --decision-ref <锚点>` | — | 对存档 Assessment 追溯生成 `modou/feedback@1` 决策反馈信封 |
@@ -256,7 +256,7 @@ MoDou/
 |---|---|---|
 | 模式 A：独立评估（`asr assess`） | **Implemented** | 只读 pytest + 结构化 findings + 验收证据登记 + 四态 |
 | 模式 B：收敛插件（`asr run`） | **Implemented** | RepairMode / 限幅 / Formal Guards / 振荡检测 / 回滚，见技术报告 |
-| 模式 C：绳上保证（`board-*` 全家） | **Experimental** | 影子两级分析 + 注入校准 **CALIBRATED**（合成注入集检出 100%×3 轮、误报 0——注意：校准集字段分布与生产板尚有差距，见[继承审计 R2](./docs/MODOU_继承审计与P5-P9开发计划.md)；PM precision 90% n=21）+ MCP 写回闭环（指纹内容寻址幂等 + 脏克隆预检 + `--push` 发布）+ 定时巡检；生产启用需校准达标 + PM 授权 |
+| 模式 C：绳上保证（`board-*` 全家） | **Experimental** | 影子两级分析（含 activity 执行史派生与 design 拍板溯源，3.4.0）+ `git_commit` 证据核验（板上 `repos.yaml` 自动读，真实板 135/135）+ 注入校准（合成集检出 100%×3 轮、误报 0——校准集分布与生产板的差距见[继承审计 R2](./docs/MODOU_继承审计与P5-P9开发计划.md)；PM 标记按指纹分代，旧账本已失效待重标）+ MCP 写回闭环（指纹内容寻址幂等 + 脏/同步克隆预检 + `--push` 发布）+ 定时巡检；生产启用需校准达标 + PM 授权 |
 | 公共 API v1（`import asr`） | **Experimental** | 3.1.0；`modou/public-api@1`，`run` 保持 CLI-only |
 | 组织运行时 Adapter 协议 | **Experimental** | 3.1.0；第二个组织运行时接入 = 注册新 adapter，核心零改动 |
 | Verifier Plugin SDK | **Experimental** | 3.1.0；`--enable-verifier` / `modou.verifiers` entry-point；内置 `compile_check`；插件异常永不崩溃评估、永不促成 PASS |
@@ -273,7 +273,7 @@ MoDou/
 | 集成对象 | 通道 | 文档 |
 |---|---|---|
 | **OuSheng**（组织运行时） | board git 快照（只读）· 官方 MCP 写回（校准达标后）· 退出码契约 | [集成方案](./docs/MODOU_OuSheng_偏差分析集成方案.md) · [联测配合清单](./docs/MODOU_OuSheng_联测配合清单.md) |
-| **MOSS**（决策运行时） | `modou/feedback@1` 反馈信封（`--feedback-dir` 落盘，MOSS 拉取；`decision_ref` 锚点贯穿） | [联测清单 D 节](./docs/MODOU_OuSheng_联测配合清单.md#d-moss-集成3200-起决策反馈通道) |
+| **MOSS**（决策运行时） | `modou/feedback@1` 反馈信封（`--feedback-dir` 落盘，MOSS 拉取；`decision_ref` 锚点贯穿） | [联测清单 E 节](./docs/MODOU_OuSheng_联测配合清单.md#e-moss-集成3200-起决策反馈通道) |
 | **CI / 流水线** | 退出码 0/1/2 + `--json-output` + 公共 API | 本文档 [CLI 参考](#-cli-参考) |
 
 ---
