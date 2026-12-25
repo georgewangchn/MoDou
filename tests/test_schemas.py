@@ -80,7 +80,8 @@ def _load(name: str) -> dict:
 
 
 def test_schema_files_parse_and_identify():
-    for name in ("assessment-c-1.0.schema.json", "assessment-a-1.0.schema.json"):
+    for name in ("assessment-c-1.0.schema.json", "assessment-a-1.0.schema.json",
+                 "feedback-1.1.schema.json"):
         s = _load(name)
         assert s["$id"].startswith("modou/")
         assert s["type"] == "object" and s.get("additionalProperties") is False
@@ -160,3 +161,31 @@ def test_validator_catches_drift(tmp_path):
     assert any("not in enum" in e for e in errs)
     with pytest.raises(AssertionError):
         validate(None, {"type": "weird"})
+
+
+def test_feedback_envelope_conforms():
+    """modou/feedback@1.1 — the pull-based decision channel contract."""
+    import tempfile
+
+    from asr.assurance.decision_feedback import feedback_from_assessment_dict
+
+    led = Path(tempfile.mkdtemp()) / "none.jsonl"   # absent → honest nulls
+    with tempfile.TemporaryDirectory() as td:
+        ledger = Path(td) / "led.jsonl"
+        ledger.write_text("")   # empty file → n=0, precision None
+        env = feedback_from_assessment_dict({
+            "assessment_id": "ASM-9", "subject": "layered", "kind": "design",
+            "status": "DEVIATION", "assurance": {"outcome": "DEVIATION"},
+            "scope": {"tier": "T0", "decision_binding": {
+                "subject": "layered", "decision_id": "D-1",
+                "bound_version": "d:old", "bound_by": "pm", "bound_at": "t",
+                "registry_path": "decisions.yaml",
+                "resolved_version": "d:new", "version_source": "derived",
+                "resolution_note": None}},
+            "findings": [{"code": "TARGET_MISS", "severity": "high",
+                          "message": "no e2e evidence",
+                          "fingerprint": "sha256:0123456789abcdef"}],
+        }, decision_ref="MOSS-DEC-1@v1", ledger_path=ledger)
+        schema = _load("feedback-1.1.schema.json")
+        errs = validate(env.to_dict(), schema)
+        assert errs == [], errs

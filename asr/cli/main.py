@@ -221,10 +221,14 @@ def assess(project, spec, no_analyzer, verifiers, json_output,
 @click.option("--repo-map", default=None, type=click.Path(exists=True),
               help="System→code-repo mapping file for git_commit evidence checks "
                    "(default: board working-tree .ousheng/repos.yaml)")
+@click.option("--bindings", "bindings_file", default=None, type=click.Path(exists=True),
+              help="Decision binding registry (subject → decision id+version; MoDou-local operator claim)")
+@click.option("--moss-export", "decision_export", default=None, type=click.Path(exists=True),
+              help="Decision Runtime export file (moss-export@1) to resolve bindings against")
 def board_assess(board, as_of, designs, item_ids, sample_rate, rules_file,
                  rules_ref, no_llm, workdir, store_dir, reassess_of,
                  converge_report, json_output, decision_ref, feedback_dir,
-                 ledger, repo_map):
+                 ledger, repo_map, bindings_file, decision_export):
     """绳上保证（模式 C）：对 OuSheng board 只读影子偏差分析。
 
     两级分析：decided design → item 级 + design 级聚合；T1 按 --sample-rate 抽样。
@@ -255,6 +259,8 @@ def board_assess(board, as_of, designs, item_ids, sample_rate, rules_file,
             feedback_dir=feedback_dir,
             ledger_path=ledger,
             repo_map=repo_map,
+            bindings_file=bindings_file,
+            decision_export=decision_export,
         ))
     except (SnapshotError, ValueError) as e:
         click.echo(f"BLOCKED: {e}")

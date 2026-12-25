@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "modou/feedback@1.1",
+  "title": "MoDou → Decision Runtime feedback envelope (pull-based)",
+  "description": "One decision-facing summary per assessment, written to a directory the Decision Runtime (MOSS) pulls from. v1.1 carries the three completion states explicitly (execution_completed is the executor's CLAIM, never verified fact), correlation/causation ids, and scope_limits for the adoption policy.",
+  "type": "object",
+  "required": [
+    "schema_version", "feedback_id", "correlation_id", "causation_id",
+    "decision_ref", "decision", "assessment_id", "reassessment_of",
+    "subject", "kind", "execution_completed", "deliverable_accepted",
+    "decision_outcome", "acceptance_counts", "decision_findings",
+    "scope_limits", "confidence", "produced_at", "producer"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "modou/feedback@1.1" },
+    "feedback_id": { "type": "string", "pattern": "^FB-" },
+    "correlation_id": {
+      "type": "string",
+      "description": "DEP §7.3 naming: the assessment this envelope summarizes."
+    },
+    "causation_id": {
+      "type": ["string", "null"],
+      "description": "The assessment this one re-verifies (in-place update chain); null for first assessments."
+    },
+    "decision_ref": {
+      "type": ["string", "null"],
+      "description": "Opaque Decision-Runtime-owned anchor; MoDou passes it through verbatim, never interprets it."
+    },
+    "decision": {
+      "type": ["object", "null"],
+      "description": "Resolved decision binding (registry claim vs export); null when the subject is unbound.",
+      "properties": {
+        "id": { "type": "string" },
+        "bound_version": { "type": ["string", "null"] },
+        "resolved_version": { "type": ["string", "null"] },
+        "version_source": { "enum": ["authoritative", "derived", null] },
+        "registry_path": { "type": ["string", "null"] }
+      }
+    },
+    "assessment_id": { "type": "string", "pattern": "^ASM-" },
+    "reassessment_of": { "type": ["string", "null"] },
+    "subject": { "type": "string" },
+    "kind": { "enum": ["project", "design", "item"] },
+    "execution_completed": {
+      "enum": ["yes", "no", null],
+      "description": "The executor's claim (observed board status) — labeled as a claim, never as verified fact. Execution Completed ≠ Deliverable Accepted."
+    },
+    "deliverable_accepted": { "enum": ["PASS", "DEVIATION", "INCONCLUSIVE", "BLOCKED"] },
+    "decision_outcome": {
+      "enum": ["PASS", "DEVIATION", "INCONCLUSIVE", "UNASSESSED", null],
+      "description": "Decision Outcome Achieved dimension; UNASSESSED when outcome evidence was never in the dossier."
+    },
+    "acceptance_counts": {
+      "type": "object",
+      "properties": {
+        "evidenced": { "type": "integer", "minimum": 0 },
+        "gaps": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "decision_findings": {
+      "type": "array",
+      "description": "Decision-layer findings only (BASELINE_DEFICIENT / SPEC_INCOMPLETE / TARGET_MISS); execution findings keep their MCP-writeback destination.",
+      "items": {
+        "type": "object",
+        "required": ["code", "severity", "message", "fingerprint"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "enum": ["BASELINE_DEFICIENT", "SPEC_INCOMPLETE", "TARGET_MISS"] },
+          "severity": { "type": "string" },
+          "message": { "type": "string" },
+          "fingerprint": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "scope_limits": {
+      "type": "object",
+      "description": "Honest denominators for the adoption policy: tier coverage, sample rate, evidence resolution."
+    },
+    "confidence": {
+      "type": "object",
+      "required": ["calibration", "pm_precision", "pm_n"],
+      "properties": {
+        "calibration": { "enum": ["CALIBRATED", "SHADOW", null] },
+        "pm_precision": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "pm_n": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "produced_at": { "type": "string" },
+    "producer": {
+      "type": "object",
+      "required": ["runtime", "version", "schema"],
+      "properties": {
+        "runtime": { "const": "modou" },
+        "version": { "type": "string" },
+        "schema": { "const": "modou/feedback@1.1" }
+      }
+    }
+  }
+}

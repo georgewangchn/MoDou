@@ -11,8 +11,13 @@ import shutil
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from asr.adapters.base import get_adapter
+
+if TYPE_CHECKING:
+    from asr.assurance.binding import DecisionBinding
+
 from asr.assurance.assessor import AssessorResult, assess_dossier
 from asr.assurance.board_model import (
     BoardSnapshot,  # noqa: F401 — re-exported for typing callers
@@ -135,6 +140,8 @@ async def run_board_assessment(
     feedback_dir: Path | str | None = None,
     ledger_path: Path | str | None = None,
     repo_map: Path | str | None = None,
+    bindings_file: Path | str | None = None,
+    decision_export: Path | str | None = None,
 ) -> BoardAssessReport:
     board_dir = Path(board_dir)
     adapter = get_adapter(org)
@@ -180,6 +187,53 @@ async def run_board_assessment(
         report.errors.append("nothing to assess (no decided designs, items or sample)")
         return report
 
+    # A global --decision-ref is a category error across multiple subjects:
+    # it would stamp N different designs/items with one decision anchor.
+    # Per-subject binding goes through the registry (--bindings).
+    if decision_ref and len(jobs) > 1:
+        raise ValueError(
+            f"--decision-ref applies to exactly one subject, this run has "
+            f"{len(jobs)}; use --bindings for per-subject decision registry")
+
+    # Decision bindings (registry claim, resolved against the export when
+    # one is provided; failures are loud, never silent).
+    bindings: dict[str, DecisionBinding] = {}
+    if bindings_file:
+        from asr.assurance.binding import (
+            BindingError,
+            load_bindings,
+            render_decision_page,
+            resolve_binding,
+        )
+        decisions = {}
+        if decision_export:
+            from asr.adapters.base import get_decision_adapter
+            from asr.adapters.moss import ExportError
+            try:
+                decisions = get_decision_adapter("moss").load_decisions(
+                    Path(decision_export))
+            except ExportError as e:
+                raise ValueError(f"decision export: {e}") from e
+        try:
+            registry = load_bindings(bindings_file)
+        except BindingError as e:
+            raise ValueError(str(e)) from e
+        for _, dossier in jobs:
+            entry = registry.get(dossier.subject)
+            if not entry:
+                continue
+            b = resolve_binding(entry, dossier.subject,
+                                Path(bindings_file), decisions)
+            bindings[dossier.subject] = b
+            from asr.assurance.binding import binding_signals
+            subject_item = snap.work_items.get(dossier.subject)
+            dossier.pages[f"decision/{dossier.subject}"] = render_decision_page(
+                b, binding_signals(
+                    b, item=subject_item,
+                    design_status=(snap.designs[dossier.subject].status
+                                   if dossier.subject in snap.designs else ""),
+                ))
+
     # Staging dirs we created ourselves are transient scratch; clean them up
     # on every exit path (a caller-provided --workdir is kept for inspection).
     staging = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="modou-assess-"))
@@ -189,10 +243,20 @@ async def run_board_assessment(
             baseline_refs = ([{"type": "design", "source": dossier.meta.get("design", ""),
                                "git_rev": rev}] if kind == "design"
                              else [{"type": "item", "source": dossier.subject, "git_rev": rev}])
+            bound = bindings.get(dossier.subject)
+            if bound is not None:
+                # decision layer outranks execution-side baselines (D3);
+                # the decision page is in the dossier for the assessor to cite
+                baseline_refs.insert(0, {
+                    "type": "decision", "layer": "decision",
+                    "source": f"{bound.decision_id}@{bound.version}",
+                    "provenance": bound.registry_path})
             scope = {"board": report.board, "as_of_commit": rev,
                      "dossier_pages": sorted(dossier.pages),
                      "tier": "T0" if kind == "design" else "T1-sample",
                      "evidence_resolution": dossier.meta.get("evidence_resolution")}
+            if bound is not None:
+                scope["decision_binding"] = bound.to_scope()
 
             if no_llm:
                 verdict = AssessorVerdict(insufficient_evidence=True)
@@ -236,16 +300,25 @@ async def run_board_assessment(
             store.save(a)
     if feedback_dir:
         # Decision-feedback channel (MoDou → MOSS, pull-based): one
-        # modou/feedback@1 envelope per assessment, decision-layer findings
+        # modou/feedback@1.1 envelope per assessment, decision-layer findings
         # only — execution findings keep their MCP-writeback destination.
         from asr.assurance.decision_feedback import build_feedback, write_feedback
         for a in report.assessments:
+            bound = bindings.get(a.subject)
+            item = snap.work_items.get(a.subject)
             env = build_feedback(
                 assessment_id=a.assessment_id, subject=a.subject,
                 status=a.status, findings=a.findings,
                 kind=a.kind, decision_ref=decision_ref,
                 reassessment_of=a.reassessment_of,
-                ledger_path=ledger_path)
+                ledger_path=ledger_path,
+                execution_completed=("yes" if item is not None and item.status == "done"
+                                     else "no" if item is not None else None),
+                decision_outcome=a.assurance.get("outcome"),
+                decision_binding=(bound.to_scope() if bound is not None else None),
+                scope_limits={"tier": a.scope.get("tier"),
+                              "sample_rate": report.sample_rate or None,
+                              "evidence_resolution": a.scope.get("evidence_resolution")})
             write_feedback(env, feedback_dir)
     return report
 

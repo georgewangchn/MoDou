@@ -2,17 +2,27 @@
 
 MOSS is the Decision Runtime: it owns goals, acceptance standards and
 decision versioning. This module shapes what MoDou knows into a *decision-
-facing* envelope (``modou/feedback@1``), written to a directory MOSS pulls
+facing* envelope (``modou/feedback@1.1``), written to a directory MOSS pulls
 from. MoDou never pushes: no daemon, no callback — same posture as the
 cruise exit-code contract and the PM's last-run.json signal.
 
-Three feedback flows (see docs / CHANGELOG 3.2.0 for the full rationale):
+v1.1 carries the three completion states explicitly (unified scheme §3.2:
+Execution Completed ≠ Deliverable Accepted ≠ Decision Outcome Achieved):
+- ``execution_completed`` — the *executor's claim* (observed board status),
+  labeled as a claim, never as verified fact;
+- ``deliverable_accepted`` — MoDou's assessment status;
+- ``decision_outcome`` — the assurance outcome dimension (UNASSESSED when
+  the dossier never touched outcome evidence).
+Plus correlation/causation ids (DEP §7.3 naming) and ``scope_limits`` so
+MOSS can apply the adoption policy (D3) with honest denominators.
+
+Three feedback flows (see docs / CHANGELOG for the full rationale):
 ① decision outcome  — deliverable accepted? (status + acceptance counts)
 ② baseline quality  — findings that belong to the *decision layer*
-                      (BASELINE_DEFICIENT / SPEC_INCOMPLETE / TARGET_MISS),
-                      routed away from execution-layer writeback
+                       (BASELINE_DEFICIENT / SPEC_INCOMPLETE / TARGET_MISS),
+                       routed away from execution-layer writeback
 ③ confidence        — MoDou's own calibration state, so MOSS can decide
-                      between auto-adopt and human review
+                       between auto-adopt and human review
 
 Execution-layer findings (EVIDENCE_GAP etc.) deliberately do NOT enter this
 channel: they already have a destination (mode C MCP writeback, PM triage).
@@ -24,14 +34,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-FEEDBACK_SCHEMA = "modou/feedback@1"
+FEEDBACK_SCHEMA = "modou/feedback@1.1"
 
 # Findings whose root cause lives in the decision/specification layer —
 # the signal MOSS needs to improve the decision itself instead of sending
-# OuSheng into a pointless rework loop. TARGET_MISS is dual-routed: it
-# rides this channel as the outcome signal AND stays eligible for the
-# execution writeback (missing integration evidence is an executable gap;
-# see asr/assurance/feedback.py::WRITEBACK_EXCLUDED_CODES).
+# OuSheng into a pointless rework loop. TARGET_MISS is dual-routed: it rides
+# this channel as the outcome signal AND stays eligible for execution
+# writeback (the missing integration evidence is an executable gap; see
+# asr/assurance/feedback.py::WRITEBACK_EXCLUDED_CODES).
 DECISION_FINDING_CODES = frozenset({
     "BASELINE_DEFICIENT",   # baseline (design/spec) is unacceptably vague
     "SPEC_INCOMPLETE",      # acceptance basis incomplete (mode A)
@@ -62,10 +72,15 @@ class FeedbackEnvelope:
     deliverable_accepted: str                 # PASS / DEVIATION / INCONCLUSIVE / BLOCKED
     decision_ref: str | None = None           # opaque anchor, MOSS-owned format
     reassessment_of: str | None = None        # MOSS updates in place, not re-opens
-    kind: str = "item"                        # item (mode A subject) / design / item(mode C)
+    kind: str = "item"                        # project (mode A) / design / item (mode C)
     acceptance_counts: dict = field(default_factory=dict)
     decision_findings: list[dict] = field(default_factory=list)
     confidence: dict = field(default_factory=dict)
+    # ── v1.1: the three completion states, correlation ids, scope honesty ──
+    execution_completed: str | None = None    # "yes"|"no"|None — executor's CLAIM
+    decision_outcome: str | None = None       # assurance outcome dim / None
+    decision: dict | None = None              # resolved binding {id, version, …}
+    scope_limits: dict = field(default_factory=dict)
     feedback_id: str = ""
     produced_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
@@ -76,14 +91,20 @@ class FeedbackEnvelope:
         return {
             "schema_version": FEEDBACK_SCHEMA,
             "feedback_id": self.feedback_id,
+            "correlation_id": self.assessment_id,
+            "causation_id": self.reassessment_of,
             "decision_ref": self.decision_ref,
+            "decision": self.decision,
             "assessment_id": self.assessment_id,
             "reassessment_of": self.reassessment_of,
             "subject": self.subject,
             "kind": self.kind,
+            "execution_completed": self.execution_completed,
             "deliverable_accepted": self.deliverable_accepted,
+            "decision_outcome": self.decision_outcome,
             "acceptance_counts": self.acceptance_counts,
             "decision_findings": self.decision_findings,
+            "scope_limits": self.scope_limits,
             "confidence": self.confidence,
             "produced_at": self.produced_at,
             "producer": {"runtime": "modou", "version": __version__,
@@ -101,7 +122,7 @@ def _finding_digest(f) -> dict:
     return {
         "code": _get(f, "code"),
         "severity": _get(f, "severity"),
-        "message": str(_get(f, "message"))[:300],
+        "message": str(_get(f, "message") or _get(f, "actual"))[:300],
         "fingerprint": _get(f, "fingerprint", None),
     }
 
@@ -130,6 +151,10 @@ def build_feedback(
     reassessment_of: str | None = None,
     acceptance_counts: dict | None = None,
     ledger_path: Path | str | None = None,
+    execution_completed: str | None = None,
+    decision_outcome: str | None = None,
+    decision_binding: dict | None = None,
+    scope_limits: dict | None = None,
 ) -> FeedbackEnvelope:
     to_decision, _ = route_findings(findings)
     return FeedbackEnvelope(
@@ -142,6 +167,10 @@ def build_feedback(
         acceptance_counts=acceptance_counts or {},
         decision_findings=[_finding_digest(f) for f in to_decision],
         confidence=load_calibration(ledger_path),
+        execution_completed=execution_completed,
+        decision_outcome=decision_outcome,
+        decision=decision_binding,
+        scope_limits=scope_limits or {},
         feedback_id=_new_feedback_id(),
     )
 
@@ -161,7 +190,8 @@ def feedback_from_assessment_dict(data: dict, *,
     """Build an envelope from a stored/exported assessment JSON (both modes).
 
     L1 for L2 archives: lets MOSS (or ops) retrofit feedback from existing
-    assessments without re-running them.
+    assessments without re-running them. v1.1 fields are derived where the
+    archive carries them; unknown stays null — never guessed.
     """
     findings = data.get("findings", [])
     acceptance = data.get("acceptance")
@@ -170,6 +200,19 @@ def feedback_from_assessment_dict(data: dict, *,
         counts = {
             "evidenced": sum(1 for a in acceptance if a.get("evidenced")),
             "gaps": sum(1 for a in acceptance if not a.get("evidenced")),
+        }
+    assurance = data.get("assurance") or {}
+    scope = data.get("scope") or {}
+    scope_limits = {k: scope[k] for k in ("tier", "evidence_resolution") if k in scope}
+    binding = scope.get("decision_binding")
+    decision = None
+    if isinstance(binding, dict):
+        decision = {
+            "id": binding.get("decision_id"),
+            "bound_version": binding.get("bound_version"),
+            "resolved_version": binding.get("resolved_version"),
+            "version_source": binding.get("version_source"),
+            "registry_path": binding.get("registry_path"),
         }
     return build_feedback(
         assessment_id=str(data.get("assessment_id") or f"ASM-EXT-{data.get('created_at', 'na')}"),
@@ -181,4 +224,7 @@ def feedback_from_assessment_dict(data: dict, *,
         reassessment_of=data.get("reassessment_of"),
         acceptance_counts=counts,
         ledger_path=ledger_path,
+        decision_outcome=assurance.get("outcome") or None,
+        decision_binding=decision,
+        scope_limits=scope_limits,
     )

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from asr.assurance.board_model import BoardSnapshot
+from asr.assurance.decision_model import DecisionRecord
 
 
 @runtime_checkable
@@ -62,3 +63,46 @@ def get_adapter(name: str = "ousheng") -> OrganizationAdapter:
                 f"no organization adapter registered for {name!r} "
                 f"(known: {sorted(_REGISTRY)})")
     return _REGISTRY[name]
+
+
+# ── Decision-runtime adapter protocol (P7) ─────────────────────────────────
+#
+# The decision side of the anti-corruption boundary. Contract discipline
+# (unified scheme §3.1): decisions arrive as exported FILES (pull-based,
+# like the feedback channel) — MoDou never reads a Decision Runtime's
+# internal database. An adapter owns the concrete export format and emits
+# neutral DecisionRecords.
+
+
+@runtime_checkable
+class DecisionAdapter(Protocol):
+    """Read contract every decision adapter must fulfil."""
+
+    name: str
+
+    def load_decisions(self, source: Path) -> dict[str, DecisionRecord]:
+        """Load and validate a decision export, fail-loud on bad structure."""
+        ...
+
+
+_DECISION_REGISTRY: dict[str, DecisionAdapter] = {}
+
+
+class UnknownDecisionRuntime(RuntimeError):
+    """Raised when no decision adapter is registered for the requested runtime."""
+
+
+def register_decision_adapter(adapter: DecisionAdapter) -> None:
+    _DECISION_REGISTRY[adapter.name] = adapter
+
+
+def get_decision_adapter(name: str = "moss") -> DecisionAdapter:
+    if name not in _DECISION_REGISTRY:
+        if name == "moss":
+            from asr.adapters.moss import ensure_registered as _ensure
+            _ensure()
+        else:
+            raise UnknownDecisionRuntime(
+                f"no decision adapter registered for {name!r} "
+                f"(known: {sorted(_DECISION_REGISTRY)})")
+    return _DECISION_REGISTRY[name]
