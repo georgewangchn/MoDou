@@ -3,6 +3,44 @@
 本项目的全部显著变更记录在此。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.3.0] — 2026-12-25
+
+主题：**P5 契约对齐**——继承审计落档 + 写回/指纹四项修正。设计依据与
+上游代码核验见 [docs/MODOU_继承审计与P5-P9开发计划.md](./docs/MODOU_继承审计与P5-P9开发计划.md)。
+
+### 修复（行为变更，模式 C）
+
+- **指纹内容寻址**：finding 指纹的 baseline/evidence 版本由「整板
+  commit sha」改为 subject 自身声明/证据的内容摘要。旧行为下，板上任何
+  无关提交都会轮换全部指纹——巡检把持续偏差当新发、写回幂等门永不匹配
+  （活跃板每周期重复建纠偏项）、趋势「复发/解决」口径全为噪音。
+  **旧档指纹与新算法不兼容：去重账本一次性重置，复跑评估即重新盖章。**
+- **写回排除决策层 finding**：`BASELINE_DEFICIENT` / `SPEC_INCOMPLETE` /
+  `TARGET_MISS` 不再成为板上执行纠偏项——它们的去处是 MOSS 反馈通道，
+  「基准含混」变成 agent 的 bug 工单正是该避免的空转；CLI 显式列出被
+  路由的决策层条目，不静默丢弃。
+- **真实板 project.yaml 兼容**：OuSheng v0.3 嵌套形态
+  （`schema_version: 1` + `project: {id, …}`）此前读出 `id=None`，报告的
+  board 名退化为目录名；现平铺/嵌套两形态皆解析（真实板 tide-datax
+  242 项只读复验通过）。
+
+### 新增（Experimental）
+
+- **`board-writeback --push`**：`--execute` 全部创建成功后
+  `pull --rebase → push` 发布纠偏项到 board 远端（OuSheng MCP 只本地
+  commit、不 push，发布是 MoDou 的步骤，集成方案 §3.3/§3.4）；失败
+  fail-loud——条目已本地存在，绝不重建。默认关闭。
+- **干净克隆预检**：`--execute` 前校验可写克隆工作树干净——OuSheng 写门
+  单次 commit 会卷走 `.ousheng/` 下全部未提交改动，脏克隆拒绝执行
+  （exit 2），且不打开 MCP 通道。
+
+### 文档
+
+- 新增《MODOU 继承审计与 P5–P9 开发计划》：MOSS/OuSheng/真实板三方代码
+  核验、R1–R14 实证发现、D1–D9 设计要点、P5–P9 路线；联测清单
+  A2/A4/B3/B4/C1 据实更新（A2 降级为真服务端复验、A4 可经板上
+  `.ousheng/repos.yaml` 自解、B3 格式确认兼容、B4/C1 降级）。
+
 ## [3.2.0] — 2026-11-21
 
 主题：**MoDou → MOSS 决策反馈通道**（三 Runtime 统一体系的第三条集成边）。
