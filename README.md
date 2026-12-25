@@ -242,7 +242,8 @@ MoDou/
 │   ├── cli/main.py               # CLI 入口
 │   └── git_read.py / config / events / dag / patch / spec / memory
 ├── tests/                        # 单元测试（全绿，数量以 CI 为准）
-├── docs/                         # 设计基线 / 联测清单 / 模拟测试报告
+├── schemas/modou/                # 对外契约（JSON Schema）：assessment A/C 两形态
+├── docs/                         # 设计基线 / 联测清单 / 继承审计 / 模拟测试报告
 └── pyproject.toml                # 包定义（PyPI 名 asr-runtime）+ 质量门禁配置
 ```
 

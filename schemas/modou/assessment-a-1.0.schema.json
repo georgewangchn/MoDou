@@ -1,0 +1,82 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "modou/assessment-a@1.0",
+  "title": "MoDou mode-A assessment (independent project evaluation)",
+  "description": "One read-only project-level evaluation: deterministic Verifier (pytest ground truth) + optional Analyzer semantics + acceptance-evidence registration. Producer: MoDou (modou). Shared schema family with mode C; shape differs (verification block, acceptance list).",
+  "type": "object",
+  "required": [
+    "schema_version", "assessment_id", "kind", "status", "project",
+    "spec_source", "goal", "verification", "findings", "acceptance",
+    "analyzer_mode", "decision_ref", "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "modou/assessment@1.0" },
+    "assessment_id": { "type": "string", "pattern": "^ASM-" },
+    "kind": { "const": "project" },
+    "status": { "enum": ["PASS", "DEVIATION", "INCONCLUSIVE", "BLOCKED"] },
+    "project": { "type": "string" },
+    "spec_source": { "type": "string" },
+    "goal": { "type": "string" },
+    "verification": {
+      "type": "object",
+      "required": ["command", "total", "passed", "failed", "errors", "pass_rate"],
+      "additionalProperties": false,
+      "properties": {
+        "command": { "type": "string" },
+        "total": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "errors": { "type": "integer", "minimum": 0 },
+        "failures": { "type": "array", "items": { "type": "object" } },
+        "pass_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "exit_code": { "type": ["integer", "null"] },
+        "test_node_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "message", "severity", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Unified deviation codes plus mode-A producer codes: EVIDENCE_GAP, QUALITY_FAILURE, SPEC_INCOMPLETE, COLLECTION_ERROR, ANALYSIS_UNAVAILABLE, ANALYSIS_ERROR, VERIFIER_ERROR, INCONCLUSIVE, OMISSION, SEMANTIC_DRIFT, CONSTRAINT_VIOLATION"
+          },
+          "message": { "type": "string" },
+          "severity": { "enum": ["HIGH", "MEDIUM", "LOW", "CRITICAL"] },
+          "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+          "source": { "enum": ["verifier", "acceptance", "analyzer"] },
+          "evidence": { "type": "array", "items": { "type": "string" } },
+          "affected_files": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "acceptance": {
+      "type": "array",
+      "description": "Acceptance-criteria evidence register: evidenced=false is a gap, never a pass.",
+      "items": {
+        "type": "object",
+        "required": ["name", "evidenced"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "expected_behavior": { "type": "string" },
+          "evidenced": { "type": "boolean" },
+          "evidence": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "analyzer_mode": {
+      "enum": ["skipped", "unavailable", "error", "completed", "degraded",
+               "completed+verifiers", "degraded+verifiers"]
+    },
+    "decision_ref": {
+      "type": ["string", "null"],
+      "description": "Opaque decision anchor (Decision-Runtime-owned format); MoDou passes it through verbatim, never interprets it."
+    },
+    "created_at": { "type": "string" }
+  }
+}

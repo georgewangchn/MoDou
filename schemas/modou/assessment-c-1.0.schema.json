@@ -1,0 +1,108 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "modou/assessment-c@1.0",
+  "title": "MoDou mode-C assessment (board shadow audit artifact)",
+  "description": "One two-level deviation-analysis verdict over a pinned organization-runtime board snapshot. Producer: MoDou (modou). Consumers: MoDou store, PM spot-check (board-mark), writeback planner, decision-feedback exporter.",
+  "type": "object",
+  "required": [
+    "schema_version", "assessment_id", "kind", "subject", "scope",
+    "baseline_refs", "assurance", "status", "findings", "dropped_findings",
+    "reassessment_of", "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "modou/assessment@1.0" },
+    "assessment_id": { "type": "string", "pattern": "^ASM-" },
+    "kind": { "enum": ["design", "item"] },
+    "subject": { "type": "string", "description": "design topic or work-item id" },
+    "scope": {
+      "type": "object",
+      "description": "Open map: board, as_of_commit (immutable sha), dossier_pages, tier, evidence_resolution {resolved,total,via_repo}, parse notes, fingerprint fallbacks — scope-honesty fields added over time.",
+      "required": ["board", "as_of_commit"]
+    },
+    "baseline_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "source"],
+        "properties": {
+          "type": { "enum": ["design", "item", "governance"] },
+          "source": { "type": "string" },
+          "git_rev": { "type": "string" }
+        }
+      }
+    },
+    "assurance": {
+      "type": "object",
+      "description": "Four assurance dimensions; UNASSESSED is explicit, never defaulted to PASS.",
+      "required": ["governance", "execution", "deliverable", "outcome"],
+      "additionalProperties": false,
+      "properties": {
+        "governance": { "enum": ["PASS", "DEVIATION", "INCONCLUSIVE", "UNASSESSED"] },
+        "execution": { "enum": ["PASS", "DEVIATION", "INCONCLUSIVE", "UNASSESSED"] },
+        "deliverable": { "enum": ["PASS", "DEVIATION", "INCONCLUSIVE", "UNASSESSED"] },
+        "outcome": { "enum": ["PASS", "DEVIATION", "INCONCLUSIVE", "UNASSESSED"] }
+      }
+    },
+    "status": { "enum": ["PASS", "DEVIATION", "INCONCLUSIVE", "BLOCKED"] },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "severity", "confidence", "evidence_refs"],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "OMISSION", "SEMANTIC_DRIFT", "CONSTRAINT_VIOLATION",
+              "TASK_COVERAGE_GAP", "DEPENDENCY_VIOLATION", "EXECUTION_DEVIATION",
+              "DEADLINE_BREACH", "RESOURCE_OVERRUN", "QUALITY_FAILURE",
+              "EVIDENCE_GAP", "TARGET_MISS", "FALSE_COMPLETION",
+              "AUTHORIZATION_GAP", "BASELINE_DEFICIENT", "INCONCLUSIVE"
+            ]
+          },
+          "severity": { "enum": ["critical", "high", "medium", "low"] },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "subject": {
+            "type": "object",
+            "description": "work_item id (and revision when known); work_item may be null for design-level findings",
+            "properties": {
+              "work_item": { "type": ["string", "null"] },
+              "revision": { "type": "integer", "minimum": 1 },
+              "design": { "type": "string" }
+            }
+          },
+          "expected": { "type": "string" },
+          "actual": { "type": "string" },
+          "evidence_refs": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "dossier page ids (baseline/…, tasks/<ID>, evidence/<ID>/<n>, history/<ID>, signals/…) — the citation gate verifies these mechanically"
+          },
+          "recommendation": { "type": "string" },
+          "rationale": { "type": "string" },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{16}$",
+            "description": "content-addressed: H(subject, code, baseline digest, evidence digest) — scheme content-v1"
+          }
+        }
+      }
+    },
+    "dropped_findings": {
+      "type": "array",
+      "description": "Gate casualties with reasons — kept for audit, never silently discarded.",
+      "items": {
+        "type": "object",
+        "required": ["code", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "reassessment_of": { "type": ["string", "null"] },
+    "created_at": { "type": "string" }
+  }
+}

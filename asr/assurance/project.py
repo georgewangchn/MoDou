@@ -110,8 +110,16 @@ class Assessment:
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     def to_dict(self) -> dict[str, Any]:
+        """Assessment Contract 的最小实现（mode A 形态，modou/assessment@1.0）。
+
+        与模式 C 共享 schema 家族名但形态不同：本形态是项目级评估
+        （pytest 地面真值 + 验收证据登记），schema 见
+        schemas/modou/assessment-a-1.0.schema.json。
+        """
         return {
+            "schema_version": "modou/assessment@1.0",
             "assessment_id": self.assessment_id,
+            "kind": "project",
             "status": self.status,
             "project": self.project,
             "spec_source": self.spec_source,

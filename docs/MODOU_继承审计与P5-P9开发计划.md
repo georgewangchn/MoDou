@@ -93,7 +93,7 @@
 
 | 阶段 | 内容 | 时间盒 | 验收 |
 |---|---|---|---|
-| **P5 契约对齐** ✅（3.3.0 + P5.1 hotfix 3.4.0） | D4 指纹内容寻址（含 CAS 剔除 + 账本分代）；写回路由表（A5）；嵌套 project.yaml；`--push` + 干净/同步克隆预检。**仍欠**：模式 A 加 `schema_version`；JSON Schema 文件 + 契约测试；simlab 场景收编入仓（现引用 `/tmp` 产物，验收不可复现） | 余项 1–2 天 | ✅ 无关提交指纹不变/证据变更指纹变（`tests/test_board_fingerprint.py`）；真实板只读跑通 `board=tide-datax`（plumbing 全管线）；push 往返在本地 bare remote 复验（`tests/test_board_transport.py`） |
+| **P5 契约对齐** ✅（3.3.0 + P5.1 hotfix 3.4.0；余项 3.5.0 收口） | D4 指纹内容寻址（含 CAS 剔除 + 账本分代）；写回路由表（A5）；嵌套 project.yaml；`--push` + 干净/同步克隆预检；模式 A 补 `schema_version`/`kind`；`schemas/modou/` 契约文件 + 结构校验契约测试。~~simlab 收编~~：`/tmp/modou-simlab` 已被系统清理不可恢复——12 场景断言早已内化为仓内回归（S1→`test_assess`、S5→`test_board_snapshot`、S8→`test_board_writeback`、S9→`test_board_watch`、S12→CLI 退出码测试），验收口径以仓内测试为准 | ✅ 全部收口 | ✅ 无关提交指纹不变/证据变更指纹变；真实板只读跑通 `board=tide-datax`；push 往返本地 bare 复验；A/C 两形态 Assessment 过 schema 契约测试 |
 | **P5.1 hotfix** ✅（review 五项，3.4.0） | A1 账本按指纹分代（旧 21 条自动失效，校准诚实退 SHADOW）；A2 脏判定收窄到写门影响面（根目录 untracked 不误拒）；A3 声明摘要剔 CAS 令牌；A4 `assert_synced_clone` + attached branch；A5 TARGET_MISS 双路由 | 0.5 天 | ✅ `tests/test_board_calibration.py::test_ledger_ignores_legacy_scheme_marks` 等 13 项新回归 |
 | **P6 执行史与证据** 增量一 ✅（3.4.0，Experimental） | activity 快照读 + `history.py` 派生 + 案卷 history 页（item/design provenance）；`.ousheng/repos.yaml` 工作树自动读 + `--repo-map` + `git_commit` 存在性核验。**余项**（见 D5/D6）：确定性检查 + 负样本 + 校准集 v2（含合成代码仓 fixture、合法快完成负样本、`doing/blocked` 分级拍板）+ repo 相对路径解析 + 解析率指标 | 余项 1–2 周 | ✅ 真实板：2259 事件零丢弃；git_commit 135/135 RESOLVED（此前 0）；born-agreed 4/8 确认；余项验收维持原表 |
 | **P7 决策绑定** | D2（**文件导出契约，不读 SQLite**；派生版本只哈希承诺字段）+ D3 + D9；DEADLINE/ACCOUNTABILITY 确定性检查；校准集加 T18/T19（注册表 v1→v2 模拟）；交付 MOSS 侧《MoDou 最小决策契约》 | 1 周 | T04/T18/T19 场景检出；无绑定时如实 `provenance: none` |
