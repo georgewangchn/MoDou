@@ -172,7 +172,11 @@ def load_snapshot(board_dir: Path | str, rev: str = "HEAD") -> BoardSnapshot:
                 raise
             data = {}
         if name == "project.yaml":
-            snap.project = data
+            # Real OuSheng v0.3 boards wrap the fields under a `project:` key
+            # (schema_version stays top-level); synthetic/older boards are
+            # flat. Accept both — the neutral model only reads project["id"].
+            proj = data.get("project")
+            snap.project = proj if isinstance(proj, dict) else data
         elif name == "systems.yaml":
             snap.systems = data
         else:

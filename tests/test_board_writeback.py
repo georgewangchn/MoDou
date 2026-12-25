@@ -100,6 +100,32 @@ def test_fp_fingerprints_from_quality_ledger(tmp_path):
     assert false_positive_fingerprints(q) == {"f1"}
 
 
+def test_plan_excludes_decision_layer_codes(tmp_path):
+    """P5 routing: decision-layer findings (BASELINE_DEFICIENT /
+    SPEC_INCOMPLETE / TARGET_MISS) belong to the MOSS feedback channel and
+    must never become agent bug items on the board — "the design is vague"
+    is not something an executor can rework away."""
+    findings = [
+        {"code": "BASELINE_DEFICIENT", "severity": "high", "confidence": 0.9,
+         "subject": {"work_item": "T-101", "revision": 1},
+         "expected": "e", "actual": "a", "recommendation": "r",
+         "evidence_refs": ["baseline/x/design.md"], "fingerprint": "sha256:dec1"},
+        {"code": "TARGET_MISS", "severity": "critical", "confidence": 0.9,
+         "subject": {"work_item": "T-101", "revision": 1},
+         "expected": "e", "actual": "a", "recommendation": "r",
+         "evidence_refs": ["baseline/x/design.md"], "fingerprint": "sha256:dec2"},
+        {"code": "EVIDENCE_GAP", "severity": "high", "confidence": 0.9,
+         "subject": {"work_item": "T-101", "revision": 1},
+         "expected": "e", "actual": "a", "recommendation": "r",
+         "evidence_refs": ["tasks/T-101"], "fingerprint": "sha256:exec1"},
+    ]
+    p = make_assessment(tmp_path, findings=findings)
+    data = json.loads(p.read_text())
+    data["scope"]["subject_systems"] = {"T-101": "data"}
+    plan = plan_writeback(data, WritebackPolicy(), set(), set())
+    assert [c.fingerprint for c in plan] == ["sha256:exec1"]
+
+
 # ── MCP client against fake server ──────────────────────────────────────────
 def test_mcp_client_protocol(tmp_path):
     from asr.adapters.ousheng.mcp_client import OuShengMCPClient
@@ -239,3 +265,88 @@ def test_cli_writeback_rejects_report_json_with_clear_error(tmp_path):
     assert r.exit_code == 2
     assert "single assessment JSON" in r.output
     assert "assessments" in r.output  # names the wrong shape it received
+
+
+def test_cli_writeback_reports_decision_layer_routing(tmp_path):
+    """The skipped decision-layer findings are surfaced, not silently dropped."""
+    from tests.board_fixture import build_board
+
+    board = build_board(tmp_path / "b")
+    findings = [
+        {"code": "BASELINE_DEFICIENT", "severity": "high", "confidence": 0.9,
+         "subject": {"work_item": "T-101"}, "expected": "e", "actual": "a",
+         "recommendation": "r", "evidence_refs": ["baseline/x/design.md"],
+         "fingerprint": "sha256:dec1"},
+        {"code": "EVIDENCE_GAP", "severity": "high", "confidence": 0.9,
+         "subject": {"work_item": "T-101"}, "expected": "e", "actual": "a",
+         "recommendation": "r", "evidence_refs": ["tasks/T-101"],
+         "fingerprint": "sha256:exec1"},
+    ]
+    asm = make_assessment(tmp_path, findings=findings)
+    runner = CliRunner()
+    r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                            "--board", str(board),
+                            "--corrections-ledger", str(tmp_path / "c.jsonl")],
+                      catch_exceptions=False)
+    assert r.exit_code == 0
+    assert "plan=1" in r.output
+    assert "decision-layer finding(s) (BASELINE_DEFICIENT)" in r.output
+    assert "MOSS feedback channel" in r.output
+
+
+def test_cli_writeback_execute_refuses_dirty_clone(tmp_path, monkeypatch):
+    """OuSheng's write gate commits all of .ousheng/ in one shot — a dirty
+    clone must be refused BEFORE any MCP call (no half-swept commits)."""
+    from tests.board_fixture import build_board
+
+    board = build_board(tmp_path / "b")
+    (board / "uncommitted.txt").write_text("x")   # local dirt, pre-execute
+    asm = make_assessment(tmp_path)
+    monkeypatch.setenv("MODOU_MCP_CMD",
+                      f"{sys.executable} {FAKE} {tmp_path / 'mcp.log'}")
+    runner = CliRunner()
+    r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                            "--board", str(board), "--execute",
+                            "--corrections-ledger", str(tmp_path / "c.jsonl")],
+                      catch_exceptions=False)
+    assert r.exit_code == 2
+    assert "not clean" in r.output
+    # refused before opening the MCP channel at all
+    assert not (tmp_path / "mcp.log").exists()
+
+
+def test_cli_writeback_execute_push_roundtrip(tmp_path, monkeypatch):
+    """--execute --push: corrections created via MCP, then published to the
+    board remote (pull --rebase → push, never force)."""
+    import subprocess
+
+    from tests.board_fixture import build_board
+
+    board = build_board(tmp_path / "b")
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    branch = subprocess.run(["git", "-C", str(board), "rev-parse",
+                             "--abbrev-ref", "HEAD"],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    _git_remote_add(board, bare, branch)
+    asm = make_assessment(tmp_path)
+    monkeypatch.setenv("MODOU_MCP_CMD",
+                       f"{sys.executable} {FAKE} {tmp_path / 'mcp.log'}")
+    runner = CliRunner()
+    r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                            "--board", str(board), "--execute", "--push",
+                            "--corrections-ledger", str(tmp_path / "c.jsonl")],
+                      catch_exceptions=False)
+    assert r.exit_code == 0
+    assert "Pushed corrections to origin" in r.output
+    local = subprocess.run(["git", "-C", str(board), "rev-parse", "HEAD"],
+                           capture_output=True, text=True, check=True).stdout.strip()
+    remote = subprocess.run(["git", "-C", str(bare), "rev-parse", branch],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    assert local == remote
+
+
+def _git_remote_add(board, bare, branch):
+    from tests.board_fixture import _git
+    _git(board, "remote", "add", "origin", str(bare))
+    _git(board, "push", "-q", "origin", f"HEAD:{branch}")

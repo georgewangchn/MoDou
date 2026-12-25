@@ -14,7 +14,13 @@ from pathlib import Path
 
 from asr.adapters.base import get_adapter
 from asr.assurance.assessor import AssessorResult, assess_dossier
-from asr.assurance.board_model import BoardSnapshot  # noqa: F401 — re-exported for typing callers
+from asr.assurance.board_model import (
+    BoardSnapshot,  # noqa: F401 — re-exported for typing callers
+    _digest,
+    design_digest,
+    item_declaration_digest,
+    item_evidence_digest,
+)
 from asr.assurance.compose import (
     Assessment,
     AssessorVerdict,
@@ -60,12 +66,41 @@ class BoardAssessReport:
         }
 
 
-def _stamp_fingerprints(assessments: list[Assessment], rev: str) -> None:
+def _content_versions(snap, kind: str, subject_id: str,
+                      rev: str) -> tuple[str, str]:
+    """Content-addressed (baseline, evidence) versions for one subject.
+
+    design: baseline = design content digest; evidence = aggregate of the
+    bearing items' declaration+evidence digests (the coverage basis moved).
+    item: baseline = the item's declaration digest; evidence = its evidence
+    digest. Unknown subjects fall back to the pinned board rev (rare,
+    fail-safe — still immutable, just coarser).
+    """
+    if kind == "design" and subject_id in snap.designs:
+        d = snap.designs[subject_id]
+        parts = sorted(
+            item_declaration_digest(snap.work_items[i]) + ":"
+            + item_evidence_digest(snap.work_items[i])
+            for i in d.related_items if i in snap.work_items)
+        return design_digest(d), _digest(parts)
+    item = snap.work_items.get(subject_id)
+    if item is not None:
+        return item_declaration_digest(item), item_evidence_digest(item)
+    return rev, rev
+
+
+def _stamp_fingerprints(assessments: list[Assessment], snap, rev: str) -> None:
+    """Fingerprint = H(subject, code, baseline version, evidence version).
+
+    Versions are content digests of the subject's own declaration/evidence
+    (design baseline §6.2(4)), NOT the board commit — an unrelated commit
+    elsewhere on the board must not rotate fingerprints (idempotency gate).
+    """
     for a in assessments:
         for f in a.findings:
-            subject_id = (f.subject.get("work_item") or a.subject or "")
-            f.fingerprint = make_fingerprint(str(subject_id), f.code, rev,
-                                             str(f.subject.get("revision") or rev))
+            subject_id = str(f.subject.get("work_item") or a.subject or "")
+            baseline_v, evidence_v = _content_versions(snap, a.kind, subject_id, rev)
+            f.fingerprint = make_fingerprint(subject_id, f.code, baseline_v, evidence_v)
 
 
 async def run_board_assessment(
@@ -171,7 +206,7 @@ async def run_board_assessment(
         if workdir is None:
             shutil.rmtree(staging, ignore_errors=True)
 
-    _stamp_fingerprints(report.assessments, rev)
+    _stamp_fingerprints(report.assessments, snap, rev)
     if store:
         for a in report.assessments:
             store.save(a)

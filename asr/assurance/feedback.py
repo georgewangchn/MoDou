@@ -3,6 +3,11 @@
 Discipline (Final-1.0 §6.3 / §8):
 - default dry-run; nothing reaches the board without --execute;
 - only gated findings become correction items (severity floor, budget);
+- decision-layer findings (BASELINE_DEFICIENT / SPEC_INCOMPLETE /
+  TARGET_MISS) are NEVER written back — their destination is the MOSS
+  feedback channel (``decision_feedback``); turning "the baseline is
+  vague" into an agent bug item is exactly the pointless rework loop the
+  decision channel exists to avoid;
 - fingerprint idempotency: an OPEN correction for the same fingerprint is
   never duplicated; PM-marked false positives are never written back;
 - failures record PENDING and stop — never blind-retry a create (a timed-out
@@ -15,6 +20,11 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+
+from asr.assurance.decision_feedback import DECISION_FINDING_CODES
+
+# Decision-layer codes, re-exported for CLI reporting symmetry.
+DECISION_LAYER_CODES = DECISION_FINDING_CODES
 
 SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
@@ -56,13 +66,19 @@ def _desc(f: dict, assessment_id: str) -> str:
 def plan_writeback(assessment: dict, policy: WritebackPolicy,
                    open_fingerprints: set[str],
                    fp_fingerprints: set[str]) -> list[Correction]:
-    """Pure planning: filter → dedup → budget. No I/O, no MCP."""
+    """Pure planning: filter → route → dedup → budget. No I/O, no MCP.
+
+    Routing: decision-layer codes are skipped (feedback-channel destination);
+    callers surface the skipped ones so the plan is auditable.
+    """
     subject_system = assessment.get("scope", {}).get("subject_systems", {})
     out: list[Correction] = []
     for f in assessment.get("findings", []):
         fp = f.get("fingerprint")
         if not fp:
             continue
+        if f.get("code") in DECISION_LAYER_CODES:
+            continue  # decision-channel finding; never an execution correction
         if SEV_RANK.get(f["severity"], 9) > SEV_RANK[policy.min_severity]:
             continue
         if fp in open_fingerprints:

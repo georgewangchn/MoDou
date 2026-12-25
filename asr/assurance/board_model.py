@@ -11,6 +11,8 @@ adapter that emits this model — the core stays untouched.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -91,3 +93,49 @@ class BoardSnapshot:
         for d in self.decided_designs.values():
             ids.update(d.related_items)
         return {i for i in ids if i in self.work_items}
+
+
+# ── Content digests (fingerprint versions, design baseline §6.2(4)) ──────────
+#
+# Fingerprints must be content-addressed: baseline version = what the subject
+# *declares* (its claim, including completion state), evidence version = what
+# *backs* the claim. Pinning either to the whole-board commit sha breaks the
+# idempotency gate: any unrelated board commit rotates every fingerprint, so
+# watch cycles re-flag persistent findings as "new" and writeback duplicates
+# open corrections. Digests are computed from the neutral model, never from
+# adapter formats.
+
+def _digest(payload: object) -> str:
+    h = hashlib.sha256()
+    h.update(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode())
+    return h.hexdigest()[:16]
+
+
+def item_declaration_digest(item: WorkItem) -> str:
+    """Content digest of an item's declaration — the baseline-of-claim version."""
+    return _digest({
+        "id": item.id, "type": item.type, "title": item.title,
+        "description": item.description, "system": item.system,
+        "target_version": item.target_version, "status": item.status,
+        "revision": item.revision, "priority": item.priority, "due_on": item.due_on,
+        "assignee": item.assignee, "acting_role": item.acting_role,
+        "accountable_human": item.accountable_human, "detected_by": item.detected_by,
+        "depends_on": item.depends_on, "related_to": item.related_to,
+        "contract": item.contract, "human_ack": item.human_ack,
+    })
+
+
+def item_evidence_digest(item: WorkItem) -> str:
+    """Content digest of an item's evidence list — the backing-facts version."""
+    return _digest([{
+        "type": e.type, "source": e.source, "locator": e.locator,
+        "result": e.result, "observed_at": e.observed_at, "note": e.note,
+    } for e in item.evidence])
+
+
+def design_digest(design: DesignRecord) -> str:
+    """Content digest of a design's frontmatter + body — its baseline version."""
+    return _digest({
+        "topic": design.topic, "status": design.status,
+        "frontmatter": design.frontmatter_raw, "body": design.body,
+    })

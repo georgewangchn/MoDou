@@ -104,3 +104,18 @@ def test_resolve_rev_pins_head_to_sha(tmp_path):
     sha = resolve_rev(board, "HEAD")
     assert len(sha) == 40 and all(c in "0123456789abcdef" for c in sha)
     assert resolve_rev(board, sha) == sha  # explicit revs pass through
+
+
+def test_real_board_nested_project_yaml(tmp_path):
+    """Regression (P5, real tide-datax board): OuSheng v0.3 project.yaml wraps
+    fields under a `project:` key — project["id"] used to come back None and
+    report.board silently degraded to the directory name."""
+    from tests.board_fixture import _git
+
+    board = build_board(tmp_path)
+    (board / ".ousheng/project.yaml").write_text(
+        "schema_version: 1\nproject:\n    id: tide-datax\n    name: tide-datax\n")
+    _git(board, "add", "-A")
+    _git(board, "commit", "-q", "-m", "nested project.yaml")
+    snap = load_snapshot(board)
+    assert snap.project.get("id") == "tide-datax"

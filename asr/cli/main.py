@@ -392,18 +392,23 @@ def board_calibrate(suite, workdir, store_dir, ledger, rules_file, rules_ref,
 @click.option("--assessment", required=True, type=click.Path(exists=True), help="Assessment JSON to write back")
 @click.option("--board", required=True, type=click.Path(exists=True), help="OuSheng board clone (writable clone; NEVER the shared production checkout)")
 @click.option("--execute", is_flag=True, help="Actually create items (default: dry-run, print plan only)")
+@click.option("--push", "push", is_flag=True,
+              help="After --execute, publish to the board remote (pull --rebase then push; never force). "
+                   "OuSheng's MCP commits locally and never pushes — publishing is MoDou's step")
 @click.option("--actor", default="modou", help="Acting identity (must be a registered agent actor)")
 @click.option("--corrections-ledger", default=None, type=click.Path(), help="Corrections ledger (default .modou/corrections.jsonl)")
 @click.option("--quality-ledger", default=None, type=click.Path(), help="PM quality ledger for fp blacklist (default .modou/quality-ledger.jsonl)")
 @click.option("--min-severity", default="medium", type=click.Choice(["critical", "high", "medium", "low"]))
 @click.option("--max-items", default=5, type=int, help="Per-run correction budget")
-def board_writeback(assessment, board, execute, actor, corrections_ledger,
+def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
                     quality_ledger, min_severity, max_items):
     """纠偏写回（P3）：把过门 findings 计划为纠偏 WorkItem，经官方 MCP 创建。
 
     默认 dry-run。--execute 才实写；纠偏项一律 backlog（PM 分诊=授权）。
-    幂等：同 fingerprint 的 OPEN 纠偏项不重复创建；PM 标 fp 的指纹永不写回。
-    失败记 PENDING 停止——绝不盲目重试 create。
+    决策层 findings（BASELINE_DEFICIENT/SPEC_INCOMPLETE/TARGET_MISS）不建
+    执行纠偏项——它们的去处是 MOSS 反馈通道。幂等：同 fingerprint 的 OPEN
+    纠偏项不重复创建；PM 标 fp 的指纹永不写回。失败记 PENDING 停止——绝不
+    盲目重试 create。--push 在全部创建成功后 pull --rebase → push。
 
     Exit codes: 0=all planned/created, 2=any failure or blocked.
     """
@@ -411,7 +416,13 @@ def board_writeback(assessment, board, execute, actor, corrections_ledger,
 
     from asr.adapters.ousheng.mcp_client import OuShengMCPClient
     from asr.adapters.ousheng.snapshot import load_snapshot
+    from asr.adapters.ousheng.transport import (
+        TransportError,
+        assert_clean_clone,
+        push_board,
+    )
     from asr.assurance.feedback import (
+        DECISION_LAYER_CODES,
         CorrectionsLedger,
         WritebackPolicy,
         execute_writeback,
@@ -443,8 +454,14 @@ def board_writeback(assessment, board, execute, actor, corrections_ledger,
 
     mode = "EXECUTE" if execute else "DRY-RUN"
     click.echo(f"Writeback {mode} | assessment={data['assessment_id']} "
-               f"| findings={len(data.get('findings', []))} plan={len(plan)} "
-               f"(min_sev={min_severity}, budget={max_items})")
+                f"| findings={len(data.get('findings', []))} plan={len(plan)} "
+                f"(min_sev={min_severity}, budget={max_items})")
+    decision_layer = [f for f in data.get("findings", [])
+                      if f.get("code") in DECISION_LAYER_CODES]
+    if decision_layer:
+        click.echo(f"  ◇ {len(decision_layer)} decision-layer finding(s) "
+                   f"({', '.join(sorted({f['code'] for f in decision_layer}))}) "
+                   f"→ MOSS feedback channel, not board corrections")
     if not plan:
         click.echo("Nothing eligible (all filtered, deduped or fp-blacklisted).")
         raise SystemExit(0)
@@ -455,6 +472,14 @@ def board_writeback(assessment, board, execute, actor, corrections_ledger,
     if not execute:
         click.echo("Dry-run only. Re-run with --execute after review.")
         raise SystemExit(0)
+
+    # OuSheng's write gate commits all of .ousheng/ in one shot — a dirty
+    # clone would sweep unrelated local edits into MoDou's correction commit.
+    try:
+        assert_clean_clone(Path(board))
+    except TransportError as e:
+        click.echo(f"BLOCKED: {e}")
+        raise SystemExit(2) from None
 
     with OuShengMCPClient(str(Path(board).resolve())) as client:
         results = execute_writeback(plan, client, actor, cledger,
@@ -470,6 +495,13 @@ def board_writeback(assessment, board, execute, actor, corrections_ledger,
         raise SystemExit(2)
     click.echo(f"All {len(results)} correction item(s) created in backlog — "
                f"PM triage is the authorization step.")
+    if push:
+        try:
+            sha = push_board(Path(board))
+        except TransportError as e:
+            click.echo(f"PUSH FAILED: {e}")
+            raise SystemExit(2) from None
+        click.echo(f"Pushed corrections to origin ({sha[:10]}).")
     raise SystemExit(0)
 
 
