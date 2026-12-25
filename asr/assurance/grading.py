@@ -42,9 +42,16 @@ class GradeResult:
 
 
 def grade_board(snapshot: BoardSnapshot, sample_rate: float = 0.0,
-                sampler=None) -> GradeResult:
+                sampler=None, today: str | None = None) -> GradeResult:
     """Grade every work item. ``sampler`` (callable n→bool-list) is
-    injectable for deterministic tests; default uses ``random``."""
+    injectable for deterministic tests; default uses ``random``.
+
+    ``today`` (ISO date, injectable for tests) governs the deadline axis:
+    doing/blocked items past their ``due_on`` enter the T1 sampling pool —
+    an overdue in-flight item is exactly where execution deviation lives
+    (review R2: they used to fall into T2 and never reach a default watch
+    run). In-flight items without ``due_on`` stay T2: nothing assessable.
+    """
     res = GradeResult()
     closure = snapshot.t0_closure()
 
@@ -53,6 +60,13 @@ def grade_board(snapshot: BoardSnapshot, sample_rate: float = 0.0,
             res.tiers[iid], res.reasons[iid] = T2, "notice: broadcast-only"
         elif item.status == "cancelled":
             res.tiers[iid], res.reasons[iid] = T2, "cancelled"
+        elif item.status in ("doing", "blocked"):
+            if item.due_on and (today or _today()) > item.due_on:
+                res.tiers[iid], res.reasons[iid] = T1, (
+                    f"overdue {item.status} (due_on {item.due_on}): deadline axis")
+            else:
+                res.tiers[iid], res.reasons[iid] = T2, (
+                    f"status={item.status}: in flight, no overdue fact")
         elif item.status not in DELIVERABLE_STATUSES:
             res.tiers[iid], res.reasons[iid] = T2, f"status={item.status or '?'}: no assessable deliverable"
         elif iid in closure:
@@ -73,3 +87,8 @@ def grade_board(snapshot: BoardSnapshot, sample_rate: float = 0.0,
             picks = random.sample(t1, k=round(len(t1) * sample_rate)) if t1 else []
         res.sample_pick = set(picks)
     return res
+
+
+def _today() -> str:
+    from datetime import UTC, datetime
+    return datetime.now(UTC).date().isoformat()

@@ -45,6 +45,7 @@ class BoardAssessReport:
     sample_rate: float = 0.0
     assessments: list[Assessment] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    evidence_resolution: dict = field(default_factory=dict)  # resolved/total/via_repo
 
     def exit_code(self) -> int:
         if any(a.status == "BLOCKED" for a in self.assessments) or self.errors:
@@ -60,6 +61,7 @@ class BoardAssessReport:
             "analyzer_mode": self.analyzer_mode,
             "sample_rate": self.sample_rate,
             "tier_coverage": self.tier_coverage,
+            "evidence_resolution": self.evidence_resolution,
             "errors": self.errors,
             "assessments": [a.to_dict() for a in self.assessments],
             "exit_code": self.exit_code(),
@@ -189,7 +191,8 @@ async def run_board_assessment(
                              else [{"type": "item", "source": dossier.subject, "git_rev": rev}])
             scope = {"board": report.board, "as_of_commit": rev,
                      "dossier_pages": sorted(dossier.pages),
-                     "tier": "T0" if kind == "design" else "T1-sample"}
+                     "tier": "T0" if kind == "design" else "T1-sample",
+                     "evidence_resolution": dossier.meta.get("evidence_resolution")}
 
             if no_llm:
                 verdict = AssessorVerdict(insufficient_evidence=True)
@@ -222,6 +225,12 @@ async def run_board_assessment(
             shutil.rmtree(staging, ignore_errors=True)
 
     _stamp_fingerprints(report.assessments, snap, rev)
+    er = report.evidence_resolution
+    for a in report.assessments:
+        res = (a.scope or {}).get("evidence_resolution") or {}
+        er["resolved"] = er.get("resolved", 0) + res.get("resolved", 0)
+        er["total"] = er.get("total", 0) + res.get("total", 0)
+        er["via_repo"] = er.get("via_repo", 0) + res.get("via_repo", 0)
     if store:
         for a in report.assessments:
             store.save(a)

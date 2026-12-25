@@ -264,6 +264,12 @@ def board_assess(board, as_of, designs, item_ids, sample_rate, rules_file,
     click.echo(f"Board: {report.board}  as_of: {report.as_of_commit}  mode: {report.analyzer_mode}")
     click.echo(f"Tier coverage: T0={c.get('T0', 0)} T1={c.get('T1', 0)} "
                f"(sampled @ {report.sample_rate:.0%}) T2-skipped={c.get('T2', 0)}")
+    er = report.evidence_resolution
+    if er.get("total"):
+        rate = er.get("resolved", 0) / er["total"]
+        click.echo(f"Evidence resolution: {er.get('resolved', 0)}/{er['total']} "
+                   f"({rate:.0%}; via code-repo {er.get('via_repo', 0)}) "
+                   f"— denominators: evidence pages of this run's dossiers")
     click.echo("-" * 60)
     for a in report.assessments:
         click.echo(a.summary_line())

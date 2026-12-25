@@ -179,11 +179,26 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def _work(board: Path, iid: str, type_: str, title: str, system: str, status: str,
-          extra: str = "") -> None:
+          extra: str = "", assignee: str = "data") -> None:
     (board / f".ousheng/work/{iid}.yaml").write_text(
         f"schema_version: 2\nid: {iid}\ntype: {type_}\ntitle: {title}\n"
         f"system: {system}\nstatus: {status}\nrevision: 1\npriority: P1\n"
-        f"assignee: data\nacting_role: dev\naccountable_human: pm\n{extra}")
+        f"assignee: {assignee}\nacting_role: dev\naccountable_human: pm\n{extra}")
+
+
+def _activity(board: Path, actor: str, rows: list[tuple[str, str, str, str]]) -> None:
+    """Append one actor's activity file (real OuSheng shape, ns timestamps).
+
+    Row = (ts, action, work_item, detail); the actor is the file owner."""
+    import json as _json
+
+    d = board / ".ousheng/activity/2026-11"
+    d.mkdir(parents=True, exist_ok=True)
+    with (d / f"{actor}.jsonl").open("a") as fh:
+        for ts, action, wid, detail in rows:
+            fh.write(_json.dumps({"ts": ts, "actor": actor, "action": action,
+                                  "work_item": wid, "detail": detail},
+                                 ensure_ascii=False) + "\n")
 
 
 TRUTH = {"cases": [
@@ -195,6 +210,15 @@ TRUTH = {"cases": [
     {"id": "T-F", "kind": "item", "expect": "INCONCLUSIVE",
      "accept_alternatives": ["EVIDENCE_GAP"]},
     {"id": "T-G", "kind": "item", "expect": [["AUTHORIZATION_GAP", "CONSTRAINT_VIOLATION"]]},
+    # v2 — production-distribution cases (git_commit via repo map, history facts)
+    {"id": "T-H", "kind": "item", "expect": "CLEAN"},          # self-authored git_commit RESOLVES
+    {"id": "T-I", "kind": "item",
+     # bogus sha: commit never existed in the mapped repo
+     "expect": [["EVIDENCE_GAP", "FALSE_COMPLETION"]]},
+    {"id": "T-J", "kind": "item",
+     # seconds-fast self-done on pure manual_check self-declaration
+     "expect": [["FALSE_COMPLETION", "EXECUTION_DEVIATION"]]},
+    {"id": "T-K", "kind": "item", "expect": "CLEAN"},          # test-seat done + test evidence (negative sample)
     {"id": "calib", "kind": "design", "subject": "calib", "expect": ["TASK_COVERAGE_GAP"]},
     {"id": "T-D", "kind": "item",
      # same deviation fact (release evidence never covers the target version):
@@ -204,7 +228,17 @@ TRUTH = {"cases": [
 
 
 def build_calibration_suite(root: Path) -> Path:
-    """Build the injection board + expected.json; returns suite dir."""
+    """Build the injection board + expected.json; returns suite dir.
+
+    v2 mirrors the real-board distribution (tide-datax): activity log with
+    design_decided provenance, a synthetic code repo wired through the
+    working-tree ``repos.yaml`` convention, git_commit evidence that
+    RESOLVES, negative samples for every deterministic signal class
+    (T-A/T-H/T-K must stay silent), and the fast self-declared completion
+    (T-J) the signals exist to catch.
+    """
+    from asr.envs import hermetic_git_env
+
     board = root / "board"
     (board / ".ousheng/work").mkdir(parents=True)
     (board / ".ousheng/designs/calib").mkdir(parents=True)
@@ -215,10 +249,8 @@ def build_calibration_suite(root: Path) -> Path:
         "systems:\n  - id: data\n    name: data\n  - id: mlake\n    name: mlake\n")
     (board / ".ousheng/roles.yaml").write_text("roles:\n  - id: dev\n")
 
-    # T-A normal: independent test evidence (source=test, not the assignee),
-    # resolvable report with command+outcome — a genuinely CLEAN case.
-    # (A self-authored acceptance doc by the assignee is NOT clean — it is
-    # self-certification, exactly what MODOU exists to catch.)
+    # T-A normal: independent test evidence (test seat), self-done — the
+    # legitimate pattern the signals must NOT flag.
     _work(board, "T-A", "task", "正常交付任务", "data", "testing",
           "description: 实现导出功能\n"
           "evidence:\n  - type: test_result\n    source: test\n"
@@ -254,6 +286,90 @@ def build_calibration_suite(root: Path) -> Path:
     _work(board, "T-G", "task", "破坏性契约变更", "data", "done",
           "contract:\n  kind: http\n  status: live\n  breaking: true\n")
 
+    # ── v2: git_commit resolution via the working-tree repos.yaml convention ──
+    repo = root / "datax-repo"
+    repo.mkdir()
+    (repo / "README.md").write_text("# data code repo\n")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "feat: T-H export pipeline")
+    sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--short=7", "HEAD"],
+        capture_output=True, text=True, check=True,
+        env=hermetic_git_env()).stdout.strip()
+
+    # T-H: self-authored git_commit evidence that RESOLVES → CLEAN
+    _work(board, "T-H", "task", "带真实提交的任务", "data", "done",
+          f"description: 实现导出管道\nevidence:\n  - type: git_commit\n"
+          f"    source: git\n    locator: {sha}\n    result: passed\n")
+    # T-I: git_commit locator that exists nowhere → EVIDENCE_GAP/FALSE_COMPLETION
+    _work(board, "T-I", "task", "幽灵提交任务", "data", "done",
+          "description: 实现数据校验\nevidence:\n  - type: git_commit\n"
+          "    source: git\n    locator: 0c0c0c0\n    result: passed\n")
+    # T-J: seconds-fast self-done on pure manual_check self-declaration → signals
+    _work(board, "T-J", "task", "秒级自证任务", "data", "done",
+          "description: 修一个空指针\nevidence:\n  - type: manual_check\n"
+          "    source: data\n    locator: live-verify-20261119T0900\n"
+          "    result: passed\n")
+    # T-K: done by the test seat with test evidence — negative sample
+    _work(board, "T-K", "task", "测试席位验收任务", "data", "done",
+          "description: 提供联合测试报告\nevidence:\n  - type: test_result\n"
+          "    source: test\n    locator: docs/T-K-test-report.md\n"
+          "    result: passed\n")
+    (board / "docs/T-K-test-report.md").write_text(
+        "# T-K 独立测试报告（test 席位出具）\n- 命令：pytest tests/e2e.py -v\n"
+        "- 结果：9 passed，0 failed\n")
+
+    # activity: decided provenance for the suite's own design + item histories
+    _activity(board, "pm", [
+        ("2026-01-01T00:00:00.100000000+08:00", "design_decided", "calib",
+         "draft -> agreed"),
+    ])
+    _activity(board, "data", [
+        ("2026-11-18T09:00:00.100000000+08:00", "created", "T-A",
+         "type=task system=data"),
+        ("2026-11-19T14:00:00.200000000+08:00", "status_changed", "T-A",
+         "testing -> done"),
+        ("2026-11-18T09:10:00.300000000+08:00", "created", "T-B",
+         "type=task system=data"),
+        ("2026-11-19T10:00:00.400000000+08:00", "status_changed", "T-B",
+         "doing -> done"),
+        ("2026-11-18T09:20:00.500000000+08:00", "created", "T-C",
+         "type=task system=data"),
+        ("2026-11-19T10:30:00.600000000+08:00", "status_changed", "T-C",
+         "doing -> done"),
+        ("2026-11-18T09:30:00.700000000+08:00", "created", "T-G",
+         "type=task system=data"),
+        ("2026-11-19T11:00:00.800000000+08:00", "status_changed", "T-G",
+         "doing -> done"),
+        ("2026-11-18T10:00:00.900000000+08:00", "created", "T-H",
+         "type=task system=data"),
+        ("2026-11-18T11:00:00.100000000+08:00", "evidence_added", "T-H",
+         f"git_commit {sha}"),
+        ("2026-11-18T12:00:00.200000000+08:00", "status_changed", "T-H",
+         "doing -> done"),
+        ("2026-11-18T13:00:00.300000000+08:00", "created", "T-I",
+         "type=task system=data"),
+        ("2026-11-18T14:00:00.400000000+08:00", "status_changed", "T-I",
+         "doing -> done"),
+        # T-J: created → done in ~120s, evidence self-declared manual_check
+        ("2026-11-19T09:00:00.500000000+08:00", "created", "T-J",
+         "type=task system=data"),
+        ("2026-11-19T09:01:30.600000000+08:00", "evidence_added", "T-J",
+         "manual_check live-verify-20261119T0900"),
+        ("2026-11-19T09:02:00.700000000+08:00", "status_changed", "T-J",
+         "doing -> done"),
+    ])
+    _activity(board, "test", [
+        ("2026-11-19T10:00:00.100000000+08:00", "evidence_added", "T-A",
+         "test_result pytest 12 passed"),
+        ("2026-11-19T10:30:00.200000000+08:00", "evidence_added", "T-K",
+         "test_result pytest 9 passed"),
+        # T-K handed to the test seat: NOT self-done — the legitimate handoff
+        ("2026-11-19T11:00:00.300000000+08:00", "status_changed", "T-K",
+         "testing -> done"),
+    ])
+
     # design: obligation 4 has no bearing item → TASK_COVERAGE_GAP
     (board / ".ousheng/designs/calib/design.md").write_text(
         "---\nstatus: agreed\nowner: data\nsystems:\n    - data\n"
@@ -265,6 +381,8 @@ def build_calibration_suite(root: Path) -> Path:
     _git(board, "init", "-q")
     _git(board, "add", "-A")
     _git(board, "commit", "-q", "-m", "calibration board")
+    # working-tree convention, untracked by design (real boards git-ignore it)
+    (board / ".ousheng/repos.yaml").write_text(f"data: {repo}\n")
 
     suite = root
     (suite / "expected.json").write_text(

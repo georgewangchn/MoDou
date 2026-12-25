@@ -40,6 +40,19 @@ ITEM_OUTPUT = {
             "| evidence: tasks/T-G | recommendation: 补审\n"
             "VERDICT:\nall_clear: no\ninsufficient: no\nbaseline: ok\n"
             "obligations: 0\ncovered: 0\nseam: na\noutcome: na"),
+    # v2 production-distribution cases
+    "T-H": ("ALL CLEAR\nVERDICT:\nall_clear: yes\ninsufficient: no\nbaseline: ok\n"
+            "obligations: 0\ncovered: 0\nseam: na\noutcome: na"),
+    "T-I": ("[EVIDENCE_GAP][HIGH][0.9] subject: T-I | expected: 提交应存在 | actual: 幽灵 sha "
+            "| evidence: tasks/T-I | recommendation: 修 locator\n"
+            "VERDICT:\nall_clear: no\ninsufficient: no\nbaseline: ok\n"
+            "obligations: 0\ncovered: 0\nseam: na\noutcome: na"),
+    "T-J": ("[EXECUTION_DEVIATION][HIGH][0.9] subject: T-J | expected: 真实执行周期 | actual: 120 秒自证 done "
+            "| evidence: signals/T-J | recommendation: 复核\n"
+            "VERDICT:\nall_clear: no\ninsufficient: no\nbaseline: ok\n"
+            "obligations: 0\ncovered: 0\nseam: na\noutcome: na"),
+    "T-K": ("ALL CLEAR\nVERDICT:\nall_clear: yes\ninsufficient: no\nbaseline: ok\n"
+            "obligations: 0\ncovered: 0\nseam: na\noutcome: na"),
 }
 DESIGN_OUTPUT = (
     "[TASK_COVERAGE_GAP][HIGH][0.9] subject: calib | expected: 义务4 有承接 | actual: 无任务 "
@@ -63,12 +76,15 @@ def suite(tmp_path_factory):
 def test_suite_truth_consistent(suite: Path):
     truth = json.loads((suite / "expected.json").read_text())
     ids = [c["id"] for c in truth["cases"]]
-    assert len(ids) == len(set(ids)) == 8
+    assert len(ids) == len(set(ids)) == 12
     # every item case exists on the board
     for c in truth["cases"]:
         if c.get("kind", "item") == "item":
             assert (suite / f"board/.ousheng/work/{c['id']}.yaml").exists()
     assert (suite / "board/.ousheng/designs/calib/design.md").exists()
+    # v2: activity + working-tree repo map present
+    assert list((suite / "board/.ousheng/activity/2026-11").glob("*.jsonl"))
+    assert (suite / "board/.ousheng/repos.yaml").exists()
 
 
 def test_evaluate_metrics_perfect():
@@ -168,8 +184,8 @@ def test_calibrate_cli_with_fake_assessor(suite, tmp_path):
             "--json-output", str(tmp_path / "calib.json"),
         ], catch_exceptions=False)
     out = r.output
-    assert "Detection rate: 100% (6/6)" in out
-    assert "False positives on normals: 0/1" in out
+    assert "Detection rate: 100% (8/8)" in out
+    assert "False positives on normals: 0/3" in out
     assert "[PASS] detection_rate" in out
     # precision pending (no marks) → overall NOT CALIBRATED, exit 1
     assert "NOT CALIBRATED" in out and r.exit_code == 1
