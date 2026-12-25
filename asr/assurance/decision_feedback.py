@@ -28,7 +28,10 @@ FEEDBACK_SCHEMA = "modou/feedback@1"
 
 # Findings whose root cause lives in the decision/specification layer —
 # the signal MOSS needs to improve the decision itself instead of sending
-# OuSheng into a pointless rework loop.
+# OuSheng into a pointless rework loop. TARGET_MISS is dual-routed: it
+# rides this channel as the outcome signal AND stays eligible for the
+# execution writeback (missing integration evidence is an executable gap;
+# see asr/assurance/feedback.py::WRITEBACK_EXCLUDED_CODES).
 DECISION_FINDING_CODES = frozenset({
     "BASELINE_DEFICIENT",   # baseline (design/spec) is unacceptably vague
     "SPEC_INCOMPLETE",      # acceptance basis incomplete (mode A)

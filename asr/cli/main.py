@@ -419,10 +419,12 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
     from asr.adapters.ousheng.transport import (
         TransportError,
         assert_clean_clone,
+        assert_synced_clone,
+        current_branch,
         push_board,
     )
     from asr.assurance.feedback import (
-        DECISION_LAYER_CODES,
+        WRITEBACK_EXCLUDED_CODES,
         CorrectionsLedger,
         WritebackPolicy,
         execute_writeback,
@@ -456,11 +458,11 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
     click.echo(f"Writeback {mode} | assessment={data['assessment_id']} "
                 f"| findings={len(data.get('findings', []))} plan={len(plan)} "
                 f"(min_sev={min_severity}, budget={max_items})")
-    decision_layer = [f for f in data.get("findings", [])
-                      if f.get("code") in DECISION_LAYER_CODES]
-    if decision_layer:
-        click.echo(f"  ◇ {len(decision_layer)} decision-layer finding(s) "
-                   f"({', '.join(sorted({f['code'] for f in decision_layer}))}) "
+    baseline_only = [f for f in data.get("findings", [])
+                     if f.get("code") in WRITEBACK_EXCLUDED_CODES]
+    if baseline_only:
+        click.echo(f"  ◇ {len(baseline_only)} baseline-quality finding(s) "
+                   f"({', '.join(sorted({f['code'] for f in baseline_only}))}) "
                    f"→ MOSS feedback channel, not board corrections")
     if not plan:
         click.echo("Nothing eligible (all filtered, deduped or fp-blacklisted).")
@@ -474,9 +476,13 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
         raise SystemExit(0)
 
     # OuSheng's write gate commits all of .ousheng/ in one shot — a dirty
-    # clone would sweep unrelated local edits into MoDou's correction commit.
+    # clone would sweep unrelated local edits into MoDou's correction commit;
+    # a detached HEAD would strand the correction commits off any branch.
     try:
+        current_branch(Path(board))
         assert_clean_clone(Path(board))
+        if push:
+            assert_synced_clone(Path(board))
     except TransportError as e:
         click.echo(f"BLOCKED: {e}")
         raise SystemExit(2) from None

@@ -94,26 +94,37 @@ def test_ledger_ids_and_states(tmp_path):
 
 
 def test_fp_fingerprints_from_quality_ledger(tmp_path):
+    """The fp blacklist only honors marks stamped with the CURRENT fingerprint
+    scheme — legacy-scheme fingerprints can never match current findings."""
+    from asr.assurance.compose import FINGERPRINT_SCHEME
+
     q = tmp_path / "q.jsonl"
     q.write_text(json.dumps({"fingerprint": "f1", "verdict": "fp"}) + "\n"
-                 + json.dumps({"fingerprint": "f2", "verdict": "tp"}) + "\n")
-    assert false_positive_fingerprints(q) == {"f1"}
+                 + json.dumps({"fingerprint": "f2", "verdict": "tp"}) + "\n"
+                 + json.dumps({"fingerprint": "f3", "verdict": "fp",
+                               "fingerprint_scheme": FINGERPRINT_SCHEME}) + "\n")
+    assert false_positive_fingerprints(q) == {"f3"}   # legacy f1 ignored
 
 
 def test_plan_excludes_decision_layer_codes(tmp_path):
-    """P5 routing: decision-layer findings (BASELINE_DEFICIENT /
-    SPEC_INCOMPLETE / TARGET_MISS) belong to the MOSS feedback channel and
-    must never become agent bug items on the board — "the design is vague"
-    is not something an executor can rework away."""
+    """P5 routing: baseline-quality findings (BASELINE_DEFICIENT /
+    SPEC_INCOMPLETE) belong to the MOSS feedback channel and must never become
+    agent bug items on the board — "the design is vague" is not something an
+    executor can rework away. TARGET_MISS stays eligible (dual-routed: the
+    missing integration evidence IS an executable gap)."""
     findings = [
         {"code": "BASELINE_DEFICIENT", "severity": "high", "confidence": 0.9,
          "subject": {"work_item": "T-101", "revision": 1},
          "expected": "e", "actual": "a", "recommendation": "r",
          "evidence_refs": ["baseline/x/design.md"], "fingerprint": "sha256:dec1"},
-        {"code": "TARGET_MISS", "severity": "critical", "confidence": 0.9,
+        {"code": "SPEC_INCOMPLETE", "severity": "high", "confidence": 0.9,
          "subject": {"work_item": "T-101", "revision": 1},
          "expected": "e", "actual": "a", "recommendation": "r",
          "evidence_refs": ["baseline/x/design.md"], "fingerprint": "sha256:dec2"},
+        {"code": "TARGET_MISS", "severity": "critical", "confidence": 0.9,
+         "subject": {"work_item": "T-101", "revision": 1},
+         "expected": "e", "actual": "a", "recommendation": "r",
+         "evidence_refs": ["baseline/x/design.md"], "fingerprint": "sha256:miss1"},
         {"code": "EVIDENCE_GAP", "severity": "high", "confidence": 0.9,
          "subject": {"work_item": "T-101", "revision": 1},
          "expected": "e", "actual": "a", "recommendation": "r",
@@ -123,7 +134,7 @@ def test_plan_excludes_decision_layer_codes(tmp_path):
     data = json.loads(p.read_text())
     data["scope"]["subject_systems"] = {"T-101": "data"}
     plan = plan_writeback(data, WritebackPolicy(), set(), set())
-    assert [c.fingerprint for c in plan] == ["sha256:exec1"]
+    assert [c.fingerprint for c in plan] == ["sha256:miss1", "sha256:exec1"]
 
 
 # ── MCP client against fake server ──────────────────────────────────────────
@@ -268,7 +279,7 @@ def test_cli_writeback_rejects_report_json_with_clear_error(tmp_path):
 
 
 def test_cli_writeback_reports_decision_layer_routing(tmp_path):
-    """The skipped decision-layer findings are surfaced, not silently dropped."""
+    """The skipped baseline-quality findings are surfaced, not silently dropped."""
     from tests.board_fixture import build_board
 
     board = build_board(tmp_path / "b")
@@ -290,29 +301,112 @@ def test_cli_writeback_reports_decision_layer_routing(tmp_path):
                       catch_exceptions=False)
     assert r.exit_code == 0
     assert "plan=1" in r.output
-    assert "decision-layer finding(s) (BASELINE_DEFICIENT)" in r.output
+    assert "baseline-quality finding(s) (BASELINE_DEFICIENT)" in r.output
     assert "MOSS feedback channel" in r.output
 
 
 def test_cli_writeback_execute_refuses_dirty_clone(tmp_path, monkeypatch):
-    """OuSheng's write gate commits all of .ousheng/ in one shot — a dirty
-    clone must be refused BEFORE any MCP call (no half-swept commits)."""
+    """OuSheng's write gate commits all of .ousheng/ in one shot — dirt that
+    the gate would sweep (tracked edits anywhere, untracked files under
+    .ousheng/) must be refused BEFORE any MCP call."""
     from tests.board_fixture import build_board
 
-    board = build_board(tmp_path / "b")
-    (board / "uncommitted.txt").write_text("x")   # local dirt, pre-execute
+    # untracked scratch outside .ousheng/ (e.g. .DS_Store on macOS clones):
+    # irrelevant to the write gate — must NOT block
+    board = build_board(tmp_path / "b1")
+    (board / "uncommitted.txt").write_text("x")
     asm = make_assessment(tmp_path)
     monkeypatch.setenv("MODOU_MCP_CMD",
-                      f"{sys.executable} {FAKE} {tmp_path / 'mcp.log'}")
+                       f"{sys.executable} {FAKE} {tmp_path / 'mcp1.log'}")
+    runner = CliRunner()
+    r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                            "--board", str(board), "--execute",
+                            "--corrections-ledger", str(tmp_path / "c1.jsonl")],
+                      catch_exceptions=False)
+    assert r.exit_code == 0            # untracked outside .ousheng/ is fine
+
+    # untracked under .ousheng/ — would be swept into the correction commit
+    board = build_board(tmp_path / "b2")
+    (board / ".ousheng/scratch.yaml").write_text("x")
+    asm = make_assessment(tmp_path)
+    monkeypatch.setenv("MODOU_MCP_CMD",
+                       f"{sys.executable} {FAKE} {tmp_path / 'mcp2.log'}")
+    r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                            "--board", str(board), "--execute",
+                            "--corrections-ledger", str(tmp_path / "c2.jsonl")],
+                      catch_exceptions=False)
+    assert r.exit_code == 2
+    assert ".ousheng" in r.output and "swept" in r.output
+    assert not (tmp_path / "mcp2.log").exists()   # refused before MCP
+
+    # tracked modification — rides the single commit gate
+    board = build_board(tmp_path / "b3")
+    item = board / ".ousheng/work/T-101.yaml"
+    item.write_text(item.read_text() + "\n")   # content change, uncommitted
+    asm = make_assessment(tmp_path)
+    monkeypatch.setenv("MODOU_MCP_CMD",
+                       f"{sys.executable} {FAKE} {tmp_path / 'mcp3.log'}")
+    r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                            "--board", str(board), "--execute",
+                            "--corrections-ledger", str(tmp_path / "c3.jsonl")],
+                      catch_exceptions=False)
+    assert r.exit_code == 2
+    assert "tracked files" in r.output
+    assert not (tmp_path / "mcp3.log").exists()
+
+
+def test_cli_writeback_execute_refuses_detached_head(tmp_path, monkeypatch):
+    """MCP commits would land on a detached HEAD — stranded off any branch."""
+    from tests.board_fixture import _git, build_board
+
+    board = build_board(tmp_path / "b")
+    _git(board, "checkout", "-q", "--detach")
+    asm = make_assessment(tmp_path)
+    monkeypatch.setenv("MODOU_MCP_CMD",
+                       f"{sys.executable} {FAKE} {tmp_path / 'mcp.log'}")
     runner = CliRunner()
     r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
                             "--board", str(board), "--execute",
                             "--corrections-ledger", str(tmp_path / "c.jsonl")],
                       catch_exceptions=False)
     assert r.exit_code == 2
-    assert "not clean" in r.output
-    # refused before opening the MCP channel at all
+    assert "detached HEAD" in r.output
     assert not (tmp_path / "mcp.log").exists()
+
+
+def test_cli_writeback_push_refuses_unsynced_clone(tmp_path, monkeypatch):
+    """--push would publish EVERY local commit under MoDou's action — a clone
+    already ahead of origin (someone's unpushed work) must be refused before
+    anything is created."""
+    import subprocess
+
+    from tests.board_fixture import build_board
+
+    board = build_board(tmp_path / "b")
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+    branch = subprocess.run(["git", "-C", str(board), "rev-parse",
+                             "--abbrev-ref", "HEAD"],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    _git_remote_add(board, bare, branch)
+    # a local-only commit that is NOT MoDou's (e.g. a PM draft)
+    (board / ".ousheng/work/N-998.yaml").write_text(
+        "schema_version: 2\nid: N-998\ntype: notice\ntitle: draft\n"
+        "system: data\nstatus: done\nrevision: 1\n")
+    from tests.board_fixture import _git
+    _git(board, "add", "-A")
+    _git(board, "commit", "-q", "-m", "someone's draft")
+    asm = make_assessment(tmp_path)
+    monkeypatch.setenv("MODOU_MCP_CMD",
+                       f"{sys.executable} {FAKE} {tmp_path / 'mcp.log'}")
+    runner = CliRunner()
+    r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                            "--board", str(board), "--execute", "--push",
+                            "--corrections-ledger", str(tmp_path / "c.jsonl")],
+                      catch_exceptions=False)
+    assert r.exit_code == 2
+    assert "local-only commits" in r.output
+    assert not (tmp_path / "mcp.log").exists()   # refused before MCP
 
 
 def test_cli_writeback_execute_push_roundtrip(tmp_path, monkeypatch):

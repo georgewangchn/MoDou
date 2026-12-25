@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from asr.assurance.compose import FINGERPRINT_SCHEME
+
 
 # ── Frozen thresholds (P2 freeze; changing these requires a documented decision) ──
 @dataclass(frozen=True)
@@ -131,11 +133,12 @@ class QualityLedger:
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
     def mark(self, fingerprint: str, verdict: str, marked_by: str,
-             note: str = "") -> dict:
+             note: str = "", scheme: str = FINGERPRINT_SCHEME) -> dict:
         if verdict not in ("tp", "fp"):
             raise ValueError("verdict must be tp|fp")
         entry = {"fingerprint": fingerprint, "verdict": verdict,
                  "marked_by": marked_by, "note": note,
+                 "fingerprint_scheme": scheme,
                  "at": datetime.now(UTC).isoformat()}
         with self.path.open("a") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -146,8 +149,18 @@ class QualityLedger:
             return []
         return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
 
+    def _current(self) -> list[dict]:
+        """Marks whose fingerprint was produced by the CURRENT scheme.
+
+        Legacy-scheme marks are ignored: their fingerprints can never match a
+        finding stamped by the new algorithm, so counting them would fake both
+        precision and the fp blacklist.
+        """
+        return [e for e in self.entries()
+                if e.get("fingerprint_scheme") == FINGERPRINT_SCHEME]
+
     def precision(self) -> tuple[int, float | None]:
-        es = self.entries()
+        es = self._current()
         if not es:
             return 0, None
         tp = sum(1 for e in es if e["verdict"] == "tp")

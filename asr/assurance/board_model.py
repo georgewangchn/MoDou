@@ -104,8 +104,16 @@ class BoardSnapshot:
 # watch cycles re-flag persistent findings as "new" and writeback duplicates
 # open corrections. Digests are computed from the neutral model, never from
 # adapter formats.
+#
+# Claim vs bookkeeping: the declaration digest covers WHAT is promised —
+# title/description/status/target_version/due_on/contract/human_ack and the
+# dependency graph. It deliberately excludes the CAS revision token (bumped
+# by every update, including report_progress/assign — including it would
+# rotate fingerprints on unrelated edits) and responsibility/coordination
+# fields (assignee/priority/acting_role/accountable_human/detected_by):
+# reassigning an item does not change the deviation fact about its claim.
 
-def _digest(payload: object) -> str:
+def content_digest(payload: object) -> str:
     h = hashlib.sha256()
     h.update(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode())
     return h.hexdigest()[:16]
@@ -113,13 +121,11 @@ def _digest(payload: object) -> str:
 
 def item_declaration_digest(item: WorkItem) -> str:
     """Content digest of an item's declaration — the baseline-of-claim version."""
-    return _digest({
+    return content_digest({
         "id": item.id, "type": item.type, "title": item.title,
         "description": item.description, "system": item.system,
         "target_version": item.target_version, "status": item.status,
-        "revision": item.revision, "priority": item.priority, "due_on": item.due_on,
-        "assignee": item.assignee, "acting_role": item.acting_role,
-        "accountable_human": item.accountable_human, "detected_by": item.detected_by,
+        "due_on": item.due_on,
         "depends_on": item.depends_on, "related_to": item.related_to,
         "contract": item.contract, "human_ack": item.human_ack,
     })
@@ -127,7 +133,7 @@ def item_declaration_digest(item: WorkItem) -> str:
 
 def item_evidence_digest(item: WorkItem) -> str:
     """Content digest of an item's evidence list — the backing-facts version."""
-    return _digest([{
+    return content_digest([{
         "type": e.type, "source": e.source, "locator": e.locator,
         "result": e.result, "observed_at": e.observed_at, "note": e.note,
     } for e in item.evidence])
@@ -135,7 +141,7 @@ def item_evidence_digest(item: WorkItem) -> str:
 
 def design_digest(design: DesignRecord) -> str:
     """Content digest of a design's frontmatter + body — its baseline version."""
-    return _digest({
+    return content_digest({
         "topic": design.topic, "status": design.status,
         "frontmatter": design.frontmatter_raw, "body": design.body,
     })

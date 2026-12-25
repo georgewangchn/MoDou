@@ -90,7 +90,9 @@ def test_writeback_idempotency_survives_board_movement(tmp_path):
 
 def test_content_digests_separate_claim_from_evidence(tmp_path):
     """Declaration digest tracks the claim (incl. completion state); evidence
-    digest tracks the backing facts — they move independently."""
+    digest tracks the backing facts — they move independently. CAS tokens
+    (revision) and responsibility fields are excluded: bumping revision on an
+    unrelated update (report_progress / assign) must NOT rotate fingerprints."""
     from asr.adapters.ousheng.snapshot import load_snapshot
     from asr.assurance.board_model import (
         item_declaration_digest,
@@ -109,3 +111,23 @@ def test_content_digests_separate_claim_from_evidence(tmp_path):
     item.evidence[0].result = "failed"     # facts changed…
     assert item_evidence_digest(item) != e0
     assert item_declaration_digest(item) == d0    # …claim restored
+
+    # CAS token + responsibility churn: neither claim nor facts moved
+    item.revision += 7
+    item.priority = "P0"
+    item.assignee, item.acting_role = "someone-else", "other-role"
+    item.detected_by, item.accountable_human = "x", "y"
+    assert item_declaration_digest(item) == d0
+    assert item_evidence_digest(item) != e0        # evidence edit above stands
+
+
+def test_finding_subject_records_revision_and_no_silent_fallback(tmp_path):
+    """Audit chain: findings carry the subject's item revision; subjects the
+    digests could not resolve degrade to rev-pinned fingerprints explicitly
+    (recorded in scope), never silently."""
+    board = build_board(tmp_path)
+    r = _run(board)
+    a = next(a for a in r.assessments if a.subject == "BUG-201")
+    f = a.findings[0]
+    assert f.subject["revision"] == 1
+    assert "fingerprint_fallback_subjects" not in a.scope

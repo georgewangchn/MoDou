@@ -16,7 +16,7 @@ from asr.adapters.base import get_adapter
 from asr.assurance.assessor import AssessorResult, assess_dossier
 from asr.assurance.board_model import (
     BoardSnapshot,  # noqa: F401 — re-exported for typing callers
-    _digest,
+    content_digest,
     design_digest,
     item_declaration_digest,
     item_evidence_digest,
@@ -73,8 +73,8 @@ def _content_versions(snap, kind: str, subject_id: str,
     design: baseline = design content digest; evidence = aggregate of the
     bearing items' declaration+evidence digests (the coverage basis moved).
     item: baseline = the item's declaration digest; evidence = its evidence
-    digest. Unknown subjects fall back to the pinned board rev (rare,
-    fail-safe — still immutable, just coarser).
+    digest. Unknown subjects fall back to the pinned board rev — explicit,
+    never silent (see _stamp_fingerprints recording the fallback in scope).
     """
     if kind == "design" and subject_id in snap.designs:
         d = snap.designs[subject_id]
@@ -82,7 +82,7 @@ def _content_versions(snap, kind: str, subject_id: str,
             item_declaration_digest(snap.work_items[i]) + ":"
             + item_evidence_digest(snap.work_items[i])
             for i in d.related_items if i in snap.work_items)
-        return design_digest(d), _digest(parts)
+        return design_digest(d), content_digest(parts)
     item = snap.work_items.get(subject_id)
     if item is not None:
         return item_declaration_digest(item), item_evidence_digest(item)
@@ -95,12 +95,24 @@ def _stamp_fingerprints(assessments: list[Assessment], snap, rev: str) -> None:
     Versions are content digests of the subject's own declaration/evidence
     (design baseline §6.2(4)), NOT the board commit — an unrelated commit
     elsewhere on the board must not rotate fingerprints (idempotency gate).
+    Audit chain: known subjects get their item revision stamped into the
+    finding; unknown subjects degrade to rev-pinned fingerprints and are
+    recorded in the assessment scope instead of silently doing so.
     """
     for a in assessments:
+        fallbacks: set[str] = set()
         for f in a.findings:
             subject_id = str(f.subject.get("work_item") or a.subject or "")
+            item = snap.work_items.get(subject_id)
+            if item is not None:
+                f.subject.setdefault("revision", item.revision)
             baseline_v, evidence_v = _content_versions(snap, a.kind, subject_id, rev)
+            if (baseline_v, evidence_v) == (rev, rev) and item is None \
+                    and not (a.kind == "design" and subject_id in snap.designs):
+                fallbacks.add(subject_id or "<none>")
             f.fingerprint = make_fingerprint(subject_id, f.code, baseline_v, evidence_v)
+        if fallbacks:
+            a.scope["fingerprint_fallback_subjects"] = sorted(fallbacks)
 
 
 async def run_board_assessment(

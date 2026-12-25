@@ -18,7 +18,13 @@ from pathlib import Path
 
 from asr.envs import hermetic_git_env
 
-__all__ = ["TransportError", "assert_clean_clone", "push_board", "current_branch"]
+__all__ = [
+    "TransportError",
+    "assert_clean_clone",
+    "assert_synced_clone",
+    "current_branch",
+    "push_board",
+]
 
 
 class TransportError(Exception):
@@ -44,20 +50,58 @@ def current_branch(board: Path) -> str:
 
 
 def assert_clean_clone(board: Path) -> None:
-    """Refuse to execute on a dirty clone.
+    """Refuse to execute on a dirty clone — narrowed to what can actually be
+    swept into MoDou's correction commit.
 
-    OuSheng's write gate commits everything under ``.ousheng/`` in a single
-    commit, so uncommitted local edits would be swept into MoDou's correction
-    commit and pushed under MoDou's name.
+    OuSheng's write gate commits everything under ``.ousheng/`` in one shot:
+    (a) any *tracked* modification or staged change anywhere would ride that
+    commit; (b) an *untracked* file under ``.ousheng/`` would be added by
+    ``git add .ousheng``. Untracked files elsewhere (``.DS_Store`` on macOS
+    clones, scratch files) are irrelevant to the write gate and must not
+    block — real boards carry them routinely. ``.gitignore``d board-local
+    files (``me``, ``repos.yaml``) never appear in either check.
     """
-    proc = _git(board, "status", "--porcelain")
-    if proc.returncode != 0:
-        raise TransportError(f"git status failed: {proc.stderr.strip()[:200]}")
-    if proc.stdout.strip():
-        first = proc.stdout.strip().splitlines()[0]
+    tracked = _git(board, "status", "--porcelain", "--untracked-files=no")
+    if tracked.returncode != 0:
+        raise TransportError(f"git status failed: {tracked.stderr.strip()[:200]}")
+    if tracked.stdout.strip():
         raise TransportError(
-            "board clone is not clean — uncommitted changes would be swept "
-            f"into the correction commit by OuSheng's write gate: {first}")
+            "board clone has uncommitted changes to tracked files — they "
+            "would be swept into the correction commit by OuSheng's write "
+            f"gate: {tracked.stdout.strip().splitlines()[0]}")
+    ours = _git(board, "status", "--porcelain", "--", ".ousheng")
+    if ours.returncode != 0:
+        raise TransportError(f"git status failed: {ours.stderr.strip()[:200]}")
+    if ours.stdout.strip():
+        raise TransportError(
+            "uncommitted/untracked files under .ousheng/ would be swept into "
+            f"the correction commit by OuSheng's write gate: "
+            f"{ours.stdout.strip().splitlines()[0]}")
+
+
+def assert_synced_clone(board: Path) -> None:
+    """Refuse to publish a clone that carries local-only commits.
+
+    ``push_board`` pushes ``HEAD:<branch>`` — every commit on the local branch
+    goes out under MoDou's action, not just the correction commit. Executing
+    on a clone that is already ahead of origin would publish someone else's
+    unpushed work. Requires an ``origin/<branch>`` ref to exist (fail-loud when
+    the clone was never fetched).
+    """
+    branch = current_branch(board)
+    have = _git(board, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}")
+    if have.returncode != 0:
+        raise TransportError(
+            f"no origin/{branch} ref — fetch the board remote first, or pass "
+            "--execute without --push for a local-only writeback")
+    count = _git(board, "rev-list", "--count", f"origin/{branch}..HEAD")
+    if count.returncode != 0:
+        raise TransportError(f"git rev-list failed: {count.stderr.strip()[:200]}")
+    if count.stdout.strip() != "0":
+        raise TransportError(
+            "board clone has local-only commits (ahead of origin) — push would "
+            "publish them under MoDou's action; sync or drop them first: "
+            f"{count.stdout.strip()} commit(s)")
 
 
 def push_board(board: Path) -> str:

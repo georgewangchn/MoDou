@@ -137,6 +137,26 @@ def test_ledger_precision(tmp_path):
         led.mark("x", "banana", "pm")
 
 
+def test_ledger_ignores_legacy_scheme_marks(tmp_path):
+    """A fingerprint-scheme change orphans every stored fingerprint. Legacy
+    marks must be ignored (not trusted): otherwise precision is faked and the
+    fp blacklist dead-letters — the verdict must honestly drop back to
+    SHADOW until the PM re-marks under the current scheme."""
+
+    led = QualityLedger(tmp_path / "led.jsonl")
+    led.mark("legacy-tp", "tp", "pm", scheme="board-sha-v0")
+    led.mark("legacy-fp", "fp", "pm", scheme="board-sha-v0")
+    assert led.precision() == (0, None)          # legacy invisible
+
+    led.mark("cur-tp", "tp", "pm")               # current scheme by default
+    led.mark("cur-fp", "fp", "pm")
+    n, p = led.precision()
+    assert n == 2 and p == 0.5                   # only current-scheme marks
+
+    from asr.assurance.feedback import false_positive_fingerprints
+    assert false_positive_fingerprints(led.path) == {"cur-fp"}
+
+
 def test_calibrate_cli_with_fake_assessor(suite, tmp_path):
     runner = CliRunner()
     with patch("asr.assurance.pipeline.assess_dossier", side_effect=_fake_assessor):

@@ -3,11 +3,13 @@
 Discipline (Final-1.0 §6.3 / §8):
 - default dry-run; nothing reaches the board without --execute;
 - only gated findings become correction items (severity floor, budget);
-- decision-layer findings (BASELINE_DEFICIENT / SPEC_INCOMPLETE /
-  TARGET_MISS) are NEVER written back — their destination is the MOSS
-  feedback channel (``decision_feedback``); turning "the baseline is
-  vague" into an agent bug item is exactly the pointless rework loop the
-  decision channel exists to avoid;
+- baseline-quality findings (BASELINE_DEFICIENT / SPEC_INCOMPLETE) are
+  NEVER written back — their destination is the MOSS feedback channel
+  (``decision_feedback``); turning "the baseline is vague" into an agent
+  bug item is exactly the pointless rework loop the decision channel
+  exists to avoid. TARGET_MISS is deliberately DUAL-ROUTED: the missing
+  integration-level evidence is an executable gap (an agent can add the
+  evidence) while the outcome signal still reaches MOSS via the envelope;
 - fingerprint idempotency: an OPEN correction for the same fingerprint is
   never duplicated; PM-marked false positives are never written back;
 - failures record PENDING and stop — never blind-retry a create (a timed-out
@@ -21,10 +23,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from asr.assurance.decision_feedback import DECISION_FINDING_CODES
+from asr.assurance.compose import FINGERPRINT_SCHEME
 
-# Decision-layer codes, re-exported for CLI reporting symmetry.
-DECISION_LAYER_CODES = DECISION_FINDING_CODES
+# Findings the execution channel refuses: their root cause lives in the
+# decision/specification layer (MOSS feedback destination), not in anything
+# an executor can rework. TARGET_MISS is intentionally absent — see D7
+# routing table in docs/MODOU_继承审计与P5-P9开发计划.md.
+WRITEBACK_EXCLUDED_CODES = frozenset({"BASELINE_DEFICIENT", "SPEC_INCOMPLETE"})
 
 SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
@@ -68,8 +73,9 @@ def plan_writeback(assessment: dict, policy: WritebackPolicy,
                    fp_fingerprints: set[str]) -> list[Correction]:
     """Pure planning: filter → route → dedup → budget. No I/O, no MCP.
 
-    Routing: decision-layer codes are skipped (feedback-channel destination);
-    callers surface the skipped ones so the plan is auditable.
+    Routing: baseline-quality codes (BASELINE_DEFICIENT / SPEC_INCOMPLETE)
+    are skipped — decision-channel destination; TARGET_MISS stays eligible
+    (dual-routed: executable evidence gap + outcome signal to MOSS).
     """
     subject_system = assessment.get("scope", {}).get("subject_systems", {})
     out: list[Correction] = []
@@ -77,7 +83,7 @@ def plan_writeback(assessment: dict, policy: WritebackPolicy,
         fp = f.get("fingerprint")
         if not fp:
             continue
-        if f.get("code") in DECISION_LAYER_CODES:
+        if f.get("code") in WRITEBACK_EXCLUDED_CODES:
             continue  # decision-channel finding; never an execution correction
         if SEV_RANK.get(f["severity"], 9) > SEV_RANK[policy.min_severity]:
             continue
@@ -141,12 +147,24 @@ class CorrectionsLedger:
 
 
 def false_positive_fingerprints(ledger_path: Path | str) -> set[str]:
-    """Fingerprints the PM quality ledger marked fp — writeback blacklist."""
+    """Fingerprints the PM quality ledger marked fp — writeback blacklist.
+
+    Only marks stamped with the CURRENT fingerprint scheme count: a legacy
+    scheme's fingerprints can never match current findings, so honoring them
+    would be theatre (and ignoring current-scheme marks would be dangerous).
+    """
     p = Path(ledger_path)
     if not p.exists():
         return set()
-    return {json.loads(line)["fingerprint"] for line in p.read_text().splitlines()
-            if line.strip() and json.loads(line).get("verdict") == "fp"}
+    out: set[str] = set()
+    for line in p.read_text().splitlines():
+        if not line.strip():
+            continue
+        entry = json.loads(line)
+        if entry.get("verdict") == "fp" and \
+                entry.get("fingerprint_scheme") == FINGERPRINT_SCHEME:
+            out.add(entry["fingerprint"])
+    return out
 
 
 def subject_systems_from_snapshot(snapshot) -> dict[str, str]:

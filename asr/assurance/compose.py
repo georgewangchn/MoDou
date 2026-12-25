@@ -34,6 +34,18 @@ CODE_DIM = {
 VALID_SEVERITIES = {"critical", "high", "medium", "low"}
 
 
+# ── Fingerprint scheme ───────────────────────────────────────────────────────
+# Marks and ledgers keyed by fingerprints must not outlive the algorithm that
+# produced them: a scheme change orphans every stored fingerprint (blacklists
+# stop matching, precision counts stale verdicts). Ledger entries therefore
+# carry the scheme that produced their fingerprint; precision and the fp
+# blacklist only ever count entries stamped with the CURRENT scheme. Legacy
+# entries are ignored, not trusted — after a scheme change the calibration
+# verdict honestly drops back to SHADOW until the PM re-marks under the new
+# fingerprints ("指标不可测 → 不写回").
+FINGERPRINT_SCHEME = "content-v1"
+
+
 def make_fingerprint(subject_id: str, code: str, baseline_rev: str,
                      evidence_rev: str) -> str:
     h = hashlib.sha256()
