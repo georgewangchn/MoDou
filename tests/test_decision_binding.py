@@ -283,3 +283,55 @@ def test_watch_cycle_carries_bindings(tmp_path):
     assert a["scope"]["decision_binding"]["decision_id"] == "D-1"
     env = json.loads(next((tmp_path / "fb").glob("FB-*.json")).read_text())
     assert env["decision"]["id"] == "D-1"
+
+
+# ── review fixes ─────────────────────────────────────────────────────────────
+def test_bound_assessment_conforms_to_schema(tmp_path):
+    """Review F2: baseline_refs[].type 'decision' must be in the published
+    contract — the binding path was never schema-tested before."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_schemas import _load, validate  # noqa: E402
+
+    from asr.assurance.pipeline import run_board_assessment
+
+    board = build_board(tmp_path / "b")
+    exp = _write_export(tmp_path / "e.json", [{
+        "id": "D-1", "title": "t", "owner": "data", "deadline": "2026-12-31",
+        "raw_statement": "s"}])
+    reg = _registry(tmp_path, {"layered": {"decision_id": "D-1",
+                                           "version": load_export(exp)["D-1"].version}})
+    with patch("asr.assurance.pipeline.assess_dossier", side_effect=_fake):
+        report = asyncio.run(run_board_assessment(
+            board_dir=board, bindings_file=reg, decision_export=exp))
+    errs = [e for a in report.assessments
+            for e in validate(a.to_dict(), _load("assessment-c-1.0.schema.json"))]
+    assert errs == [], errs
+
+
+def test_cancelled_item_never_breaches_deadline(tmp_path):
+    from asr.assurance.board_model import WorkItem
+
+    exp = _write_export(tmp_path / "e.json", [{
+        "id": "D-1", "title": "t", "owner": "pm", "deadline": "2020-01-01",
+        "raw_statement": "s"}])
+    decisions = load_export(exp)
+    reg = _registry(tmp_path, {"T-X": {"decision_id": "D-1",
+                                       "version": decisions["D-1"].version}})
+    b = resolve_binding(load_bindings(reg)["T-X"], "T-X", reg, decisions)
+    cancelled = WorkItem(id="T-X", path="p", status="cancelled")
+    assert binding_signals(b, item=cancelled, today="2026-12-26") == []
+    doing = WorkItem(id="T-X", path="p", status="doing")
+    assert [s.code for s in binding_signals(b, item=doing, today="2026-12-26")] \
+        == ["DEADLINE_BREACH"]
+
+
+def test_malformed_deadline_is_blanket_with_warning(tmp_path):
+    """Review F8: a non-ISO deadline never silently disables the axis — the
+    raw value is called out in field_warnings and the axis is switched off."""
+    exp = _write_export(tmp_path / "e.json", [{
+        "id": "D-1", "title": "t", "deadline": "25/12/2026"}])
+    d = load_export(exp)["D-1"]
+    assert d.deadline == ""
+    assert any("25/12/2026" in w and "not YYYY-MM-DD" in w for w in d.field_warnings)
+    assert "field_warnings" in d.to_page()

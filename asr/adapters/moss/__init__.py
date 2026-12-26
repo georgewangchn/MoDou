@@ -25,11 +25,12 @@ compat); a missing ``id`` fails loud.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import yaml
 
-from asr.adapters.base import register_decision_adapter
+from asr.adapters.base import AdapterError, register_decision_adapter
 from asr.assurance.decision_model import DecisionRecord
 
 EXPORT_SCHEMA = "moss-export@1"
@@ -38,7 +39,7 @@ _STR_LIST_FIELDS = ("acceptance_criteria", "evidence_requirements",
                     "constraints", "source_refs")
 
 
-class ExportError(Exception):
+class ExportError(AdapterError):
     """Raised when the decision export cannot be loaded fail-loud."""
 
 
@@ -47,10 +48,18 @@ def _entry(d: dict, source: Path) -> DecisionRecord:
     if not did:
         raise ExportError(f"{source}: decision entry without id/decision_id")
     rec = DecisionRecord(decision_id=did, provenance=f"{EXPORT_SCHEMA}:{source}")
+    rec.available_fields = []       # filled below; declared for clarity
     rec.title = str(d.get("title") or "")
     rec.goal = str(d.get("goal") or "")
     rec.owner = str(d.get("owner") or "")
-    rec.deadline = str(d.get("deadline") or "")
+    deadline = str(d.get("deadline") or "").strip()
+    if deadline and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", deadline):
+        # Never compare garbage dates silently: blank it for the deadline
+        # axis and say so (the raw value stays visible in field_warnings).
+        rec.field_warnings.append(
+            f"deadline {deadline!r} is not YYYY-MM-DD — deadline axis off")
+        deadline = ""
+    rec.deadline = deadline
     rec.status = str(d.get("status") or "")
     rec.raw_statement = str(d.get("raw_statement") or d.get("description") or "")
     for f in _STR_LIST_FIELDS:

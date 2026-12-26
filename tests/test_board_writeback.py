@@ -21,6 +21,17 @@ from asr.cli.main import cli
 FAKE = str(Path(__file__).parent / "fake_mcp_server.py")
 
 
+def calibrated_ledger(tmp_path, name="quality.jsonl") -> str:
+    """A quality ledger that passes the writeback calibration gate: ≥20
+    PM marks on the current fingerprint scheme with precision ≥ 0.8."""
+    from asr.assurance.calibration import QualityLedger
+
+    led = QualityLedger(Path(tmp_path) / name)
+    for i in range(20):
+        led.mark(f"sha256:{i:016x}", "tp", "pm")
+    return str(led.path)
+
+
 def make_assessment(tmp: Path, findings=None) -> Path:
     findings = findings if findings is not None else [
         {"code": "EVIDENCE_GAP", "severity": "high", "confidence": 0.9,
@@ -361,6 +372,7 @@ def test_cli_writeback_execute_via_fake_mcp(tmp_path, monkeypatch):
     runner = CliRunner()
     r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
                             "--board", str(board), "--execute",
+                            "--quality-ledger", calibrated_ledger(tmp_path),
                             "--corrections-ledger", str(tmp_path / "c.jsonl")],
                       catch_exceptions=False)
     assert r.exit_code == 0
@@ -442,6 +454,7 @@ def test_cli_writeback_execute_refuses_dirty_clone(tmp_path, monkeypatch):
     runner = CliRunner()
     r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
                             "--board", str(board), "--execute",
+                            "--quality-ledger", calibrated_ledger(tmp_path),
                             "--corrections-ledger", str(tmp_path / "c1.jsonl")],
                       catch_exceptions=False)
     assert r.exit_code == 0            # untracked outside .ousheng/ is fine
@@ -454,6 +467,7 @@ def test_cli_writeback_execute_refuses_dirty_clone(tmp_path, monkeypatch):
                        f"{sys.executable} {FAKE} {tmp_path / 'mcp2.log'}")
     r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
                             "--board", str(board), "--execute",
+                            "--quality-ledger", calibrated_ledger(tmp_path),
                             "--corrections-ledger", str(tmp_path / "c2.jsonl")],
                       catch_exceptions=False)
     assert r.exit_code == 2
@@ -469,6 +483,7 @@ def test_cli_writeback_execute_refuses_dirty_clone(tmp_path, monkeypatch):
                        f"{sys.executable} {FAKE} {tmp_path / 'mcp3.log'}")
     r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
                             "--board", str(board), "--execute",
+                            "--quality-ledger", calibrated_ledger(tmp_path),
                             "--corrections-ledger", str(tmp_path / "c3.jsonl")],
                       catch_exceptions=False)
     assert r.exit_code == 2
@@ -488,6 +503,7 @@ def test_cli_writeback_execute_refuses_detached_head(tmp_path, monkeypatch):
     runner = CliRunner()
     r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
                             "--board", str(board), "--execute",
+                            "--quality-ledger", calibrated_ledger(tmp_path),
                             "--corrections-ledger", str(tmp_path / "c.jsonl")],
                       catch_exceptions=False)
     assert r.exit_code == 2
@@ -523,6 +539,7 @@ def test_cli_writeback_push_refuses_unsynced_clone(tmp_path, monkeypatch):
     runner = CliRunner()
     r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
                             "--board", str(board), "--execute", "--push",
+                            "--quality-ledger", calibrated_ledger(tmp_path),
                             "--corrections-ledger", str(tmp_path / "c.jsonl")],
                       catch_exceptions=False)
     assert r.exit_code == 2
@@ -550,6 +567,7 @@ def test_cli_writeback_execute_push_roundtrip(tmp_path, monkeypatch):
     runner = CliRunner()
     r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
                             "--board", str(board), "--execute", "--push",
+                            "--quality-ledger", calibrated_ledger(tmp_path),
                             "--corrections-ledger", str(tmp_path / "c.jsonl")],
                       catch_exceptions=False)
     assert r.exit_code == 0
@@ -565,3 +583,62 @@ def _git_remote_add(board, bare, branch):
     from tests.board_fixture import _git
     _git(board, "remote", "add", "origin", str(bare))
     _git(board, "push", "-q", "origin", f"HEAD:{branch}")
+
+
+def test_cli_writeback_execute_blocked_without_calibration(tmp_path, monkeypatch):
+    """Design baseline §6.3: calibration is the writeback's ONLY precondition —
+    'unmeasurable → no writeback, no exception'. The gate is enforced, not
+    merely documented: no PM marks on the current fingerprint scheme means
+    --execute refuses before touching the board (and --push inherits it)."""
+    from tests.board_fixture import build_board
+
+    board = build_board(tmp_path / "b")
+    asm = make_assessment(tmp_path)
+    monkeypatch.setenv("MODOU_MCP_CMD",
+                      f"{sys.executable} {FAKE} {tmp_path / 'mcp.log'}")
+    runner = CliRunner()
+    empty_ledger = str(tmp_path / "quality.jsonl")        # does not exist → n=0
+    r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                            "--board", str(board), "--execute", "--push",
+                            "--quality-ledger", empty_ledger,
+                            "--corrections-ledger", str(tmp_path / "c.jsonl")],
+                      catch_exceptions=False)
+    assert r.exit_code == 2
+    assert "calibration gate not met" in r.output and "n=0" in r.output
+    assert not (tmp_path / "mcp.log").exists()           # never reached MCP
+
+    # legacy-scheme marks do not count either (scheme generation, A1)
+    (tmp_path / "quality.jsonl").write_text(json.dumps(
+        {"fingerprint": "x", "verdict": "tp", "fingerprint_scheme": "board-sha-v0"}) + "\n")
+    r2 = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                             "--board", str(board), "--execute",
+                             "--quality-ledger", empty_ledger,
+                             "--corrections-ledger", str(tmp_path / "c.jsonl")],
+                       catch_exceptions=False)
+    assert r2.exit_code == 2 and "calibration gate not met" in r2.output
+
+
+def test_duplicate_fingerprints_open_twin_wins_and_numeric_ordering(tmp_path):
+    """Review R2/R8: twins of one fingerprint (earlier duplicates) — any OPEN
+    twin ⇒ OPEN (a closed twin must not hide an open one, or the next run
+    mints another duplicate); newest = numeric id suffix (MD-1000 > MD-999)."""
+    from asr.assurance.board_model import BoardSnapshot, EvidenceEntry, WorkItem
+
+    def item(iid, fp, status, subject="T-101", code="EVIDENCE_GAP"):
+        return WorkItem(
+            id=iid, path=f"work/{iid}.yaml", status=status, detected_by="modou",
+            title=f"[MODOU] {subject} {code}: x",
+            evidence=[EvidenceEntry(type="document",
+                                    locator=pointer_locator("ASM-1", fp))])
+    snap = BoardSnapshot(board_dir=tmp_path, rev="r", work_items={
+        "MD-900": item("MD-900", "sha256:aaa", "done"),      # PM closed the old one
+        "MD-905": item("MD-905", "sha256:aaa", "doing"),     # twin still open
+        "MD-999": item("MD-999", "sha256:bbb", "backlog", subject="T-102"),
+        "MD-1000": item("MD-1000", "sha256:ccc", "backlog", subject="T-102"),
+    })
+    st = corrections_from_snapshot(snap)
+    assert st["sha256:aaa"]["state"] == "OPEN" and st["sha256:aaa"]["twins"] == 2
+    assert st["sha256:aaa"]["id"] == "MD-905"
+    # MD-1000 is the newest open ⇒ MD-999 superseded (string sort would err)
+    assert st["sha256:ccc"]["state"] == "OPEN"
+    assert st["sha256:bbb"]["state"] == "SUPERSEDED"

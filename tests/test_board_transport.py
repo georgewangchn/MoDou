@@ -8,6 +8,7 @@ could sweep unrelated dirt (tracked edits anywhere / untracked files under
 publishes every local commit under MoDou's action), and (c) own the publish
 step: pull --rebase, push, never force, never re-create on failure.
 """
+import os
 import subprocess
 
 import pytest
@@ -110,3 +111,16 @@ def test_current_branch_refuses_detached_head(tmp_path):
     _git(board, "checkout", "-q", "--detach")
     with pytest.raises(TransportError, match="detached HEAD"):
         current_branch(board)
+
+
+def test_network_env_keeps_operator_git_config():
+    """Review F1/R1: pull/push need the operator's credential helper etc. —
+    the hermetic env (global gitconfig → /dev/null) is for read-only probes
+    only; stripping it made HTTPS push fail after items were committed."""
+    from asr.adapters.ousheng.transport import transport_git_env
+
+    hermetic = transport_git_env(network=False)
+    assert hermetic["GIT_CONFIG_GLOBAL"] == os.devnull
+    network = transport_git_env(network=True)
+    assert "GIT_CONFIG_GLOBAL" not in network
+    assert network["GIT_TERMINAL_PROMPT"] == "0"

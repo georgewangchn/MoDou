@@ -271,3 +271,33 @@ def test_timestamp_like_tokens_do_not_resolve(tmp_path):
     d = build_item_dossier(snap, snap.work_items["T-P4"])
     page = d.pages["evidence/T-P4/1"]
     assert "resolution: UNRESOLVED" in page
+
+
+# ── review fixes ─────────────────────────────────────────────────────────────
+def test_signal_evidence_claim_grounded_in_board_state(tmp_path):
+    """Review F1: the activity count must never ground a 'no evidence' claim —
+    an item whose evidence predates the activity log HAS evidence."""
+    from asr.adapters.ousheng.snapshot import load_snapshot
+    from asr.assurance.board_model import ActivityEvent
+    from asr.assurance.checks import item_history_signals
+    from asr.assurance.history import derive_item_history
+
+    snap = load_snapshot(build_board(tmp_path))
+    item = snap.work_items["T-101"]            # has a verifiable document
+    events = [ActivityEvent(ts="2026-11-01T10:00:00+08:00", actor="data",
+                            action="status_changed", subject="T-101",
+                            detail="testing -> done")]
+    assert derive_item_history(events, item).evidence_total == 0   # log is silent
+    assert item_history_signals(item, derive_item_history(events, item)) == []
+
+
+def test_path_token_extraction_edge_cases():
+    from asr.assurance.dossier import _extract_path_token
+
+    assert _extract_path_token("日志在docs/x.md中未提及") == "docs/x.md"
+    assert _extract_path_token("docs/x.md：已审") == "docs/x.md"
+    assert _extract_path_token("./.hidden/x.md@abc1234") == ".hidden/x.md"  # dot kept
+    assert _extract_path_token("docs/acceptance/T-036-mlake-自测报告.md@9240d44") \
+        == "docs/acceptance/T-036-mlake-自测报告.md"
+    assert _extract_path_token("unittest discover 395 OK") == ""
+    assert _extract_path_token("a.mdb/x") == ""                 # extension must end the token

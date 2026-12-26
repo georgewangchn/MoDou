@@ -129,6 +129,26 @@
 - 指纹算法变更（3.3.0）是**用户可见行为变更**且**带账本分代**（3.4.0）：旧档/旧账本指纹与 `content-v1` 不兼容，质量账本旧代条目自动失效（precision 与 fp 黑名单只认当前代），PM 需按新指纹重标后校准裁决才可能回到 CALIBRATED——已在 CHANGELOG 声明。
 - 本文档随各阶段推进更新状态列；每阶段验收不达标即停，停在影子模式是合法终态。
 
+## 10. Code review 记录（2026-12-26，`95be8ea..c73372a` 全量 diff）
+
+独立评审员 + 自审，合并去重 13 项，**全部修复并配回归**（3.6.1）：
+
+| # | 级别 | 发现 | 修复 |
+|---|---|---|---|
+| R1 | P1 | `transport` 的 pull/push 沿用 hermetic env（全局 gitconfig→/dev/null）→ 凭据助手/insteadOf 丢失，HTTPS push 在条目已本地提交后失败 | 网络命令继承操作者 git 配置（仅禁交互提示）；`transport_git_env(network=True)` |
+| R2 | P1 | `corrections_from_snapshot` 同指纹多孪生项先到先得 → 关闭的孪生遮住开放的 → 下轮再建重复项 | 任一开放孪生 ⇒ OPEN，取最新项 |
+| R3 | P1 | CLI docstring 称 TARGET_MISS 不建单，与路由表（双路由）矛盾 | 文案对齐行为 |
+| R4 | P1 | schema `baseline_refs[].type` 缺 `decision` → 绑定后的真实档过不了自家契约 | 枚举补齐 + 绑定路径契约测试 |
+| R5 | P1 | 核心直接 import `asr.adapters.moss`（决策运行时词汇泄漏） | `AdapterError` 中立基类；adapter 名经参数注入 |
+| R6 | P2 | 路径 token 正则：CJK 紧随扩展名漏抽；`lstrip("./")` 吞前导点；起始可吞前导散文；全角括号被当路径字符 | ASCII 起始 + lookbehind、`removeprefix`、CJK/全角括号作边界 |
+| R7 | P2 | `cancelled` 项被判 DEADLINE_BREACH；非 ISO 日期静默不比较 | 排除 cancelled；adapter 校验日期、置空并 `field_warnings` 明示 |
+| R8 | P2 | 「最新」按字符串排序（MD-1000 < MD-999） | 整数后缀排序 |
+| R9 | P2 | 板内路径 token 解析未声明「未应用 locator 引用的 commit」 | 页面声明 |
+| R10 | P2 | `--execute/--push` 未强制校准前置（仅文档约定） | CLI 强制 quality 账本当前方案 precision≥0.8 且 n≥20，否则 BLOCKED |
+| S1 | P1 | 信号「零证据」陈述取自 activity 计数——日志早于证据时会断言假事实 | 以板面 `item.evidence` 为准 |
+| S2 | P2 | `detected_by` 硬编码与策略可配不一致 | 参数化 |
+| S3 | P2 | 分级中 `_today()` 循环内逐项调用 | 每次 run 取一次 |
+
 ## 9. 实测记录（真实板 tide-datax @e056987c，只读）
 
 - P5：`board-assess --no-llm` 全管线 8 designs → INCONCLUSIVE（plumbing 诚实态），`board=tide-datax`（嵌套 project.yaml 修复前为目录名）。

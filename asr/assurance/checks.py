@@ -64,13 +64,19 @@ def item_history_signals(item: WorkItem,
         return sig
     refs = [f"history/{item.id}", f"tasks/{item.id}"]
 
-    # ① self-declared completion: the assignee declared done and every piece
-    # of evidence is pure self-declaration (manual_check free text)
-    if history.done_by_self and (
-            history.evidence_total == 0 or _purely_self_declared(item)):
+    # Evidence claims are grounded in the BOARD state (item.evidence), never
+    # in the activity count: a log that predates the item's evidence must not
+    # let MoDou assert "no evidence at all" about an item that has some.
+    no_evidence = not item.evidence
+    purely_self = _purely_self_declared(item)
+    self_shape = no_evidence or purely_self
+
+    # ① self-declared completion: the assignee declared done and the item
+    # carries either nothing or only pure self-declaration (manual_check)
+    if history.done_by_self and self_shape:
         evidence_note = (
-            "no evidence at all" if history.evidence_total == 0 else
-            f"all {history.evidence_total} evidence entries are "
+            "no evidence at all" if no_evidence else
+            f"all {len(item.evidence)} evidence entries are "
             f"self-declared manual_check")
         sig.append(CheckSignal(
             code="FALSE_COMPLETION",
@@ -79,10 +85,9 @@ def item_history_signals(item: WorkItem,
             evidence_refs=refs))
 
     # ② implausible velocity on top of the same self-certified shape
-    if (history.done_by_self
+    if (history.done_by_self and self_shape
             and history.lead_time_seconds is not None
-            and history.lead_time_seconds < IMPLAUSIBLY_FAST_DONE_SECONDS
-            and (history.evidence_total == 0 or _purely_self_declared(item))):
+            and history.lead_time_seconds < IMPLAUSIBLY_FAST_DONE_SECONDS):
         sig.append(CheckSignal(
             code="EXECUTION_DEVIATION",
             summary=(f"{item.id} went from created to done in "

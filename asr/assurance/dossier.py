@@ -31,15 +31,24 @@ _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 # "data.git@8f62c62..7e9a2aa（六 commit）", "docs/acceptance/T-036.md@9240d44",
 # "unittest discover 395 OK". MoDou extracts what is mechanically checkable
 # (a path token, a commit-ish token) and leaves pure prose honestly UNRESOLVED.
+# A path token STARTS on an ASCII path character (so leading prose such as
+# "日志在" is not swallowed — note \w matches CJK in Unicode mode, hence the
+# explicit ASCII classes) and may contain CJK afterwards (real filenames do:
+# docs/acceptance/T-036-mlake-自测报告.md). It ENDS at end-of-string or at
+# any character outside the path set — including CJK directly after the
+# extension ("见docs/x.md中": the extension wins) and full-width parens,
+# which on real boards wrap prose annotations, not filenames.
+_PATH_CHARS = r"A-Za-z0-9_.\-/一-鿿"
+_EXT = r"(?:md|log|txt|json|csv|html|pdf|py|sh|ya?ml|sql)"
 _PATH_TOKEN_RE = re.compile(
-    r"(\.?[\w.\-/一-鿿（）()-]*?\.(?:md|log|txt|json|csv|html|pdf|py|sh|ya?ml|sql))"
-    r"(?=@|\s|（|$|,|;)", re.UNICODE)
+    rf"(?<![A-Za-z0-9_.~/()\-])((?:\.?/)?[A-Za-z0-9_.~-][{_PATH_CHARS}]*?\.{_EXT})"
+    rf"(?=$|[^{_PATH_CHARS}]|[一-鿿])", re.UNICODE)
 _SHA_TOKEN_RE = re.compile(r"(?<![0-9a-fA-F])([0-9a-f]{7,40})(?![0-9a-fA-F])")
 
 
 def _extract_path_token(loc: str) -> str:
     m = _PATH_TOKEN_RE.search(loc)
-    return m.group(1).lstrip("./") if m else ""
+    return m.group(1).removeprefix("./") if m else ""
 
 
 def _extract_sha_token(loc: str) -> str:
@@ -135,7 +144,9 @@ def _resolve_locator(snapshot: BoardSnapshot, ev: EvidenceEntry,
             show = _git(snapshot.board_dir, "show", f"{snapshot.rev}:{path_tok}")
             if show.returncode == 0:
                 return "RESOLVED", (
-                    f"[path extracted from locator: {loc}]\n"
+                    f"[path extracted from locator: {loc}; resolved at board "
+                    f"rev {snapshot.rev[:10]} — a cited commit suffix in the "
+                    f"locator, if any, is NOT applied]\n"
                     + _cap(show.stdout)), "board"
         if repo and Path(repo).exists():
             proc = _git(Path(repo), "cat-file", "-e", f"HEAD:{path_tok}")

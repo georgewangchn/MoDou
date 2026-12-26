@@ -150,7 +150,7 @@ def binding_signals(binding: DecisionBinding, item=None,
     if d is None or not d.deadline:
         return sig
     if item is not None:
-        if item.status != "done":
+        if item.status not in ("done", "cancelled"):   # cancelled ≠ late
             t = today or datetime.now(UTC).date().isoformat()
             if t > d.deadline:
                 sig.append(CheckSignal(

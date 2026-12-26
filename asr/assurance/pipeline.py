@@ -148,6 +148,7 @@ async def run_board_assessment(
     repo_map: Path | str | None = None,
     bindings_file: Path | str | None = None,
     decision_export: Path | str | None = None,
+    decision_runtime: str = "moss",
 ) -> BoardAssessReport:
     board_dir = Path(board_dir)
     adapter = get_adapter(org)
@@ -213,12 +214,11 @@ async def run_board_assessment(
         )
         decisions = {}
         if decision_export:
-            from asr.adapters.base import get_decision_adapter
-            from asr.adapters.moss import ExportError
+            from asr.adapters.base import AdapterError, get_decision_adapter
             try:
-                decisions = get_decision_adapter("moss").load_decisions(
+                decisions = get_decision_adapter(decision_runtime).load_decisions(
                     Path(decision_export))
-            except ExportError as e:
+            except AdapterError as e:      # neutral: no runtime vocabulary here
                 raise ValueError(f"decision export: {e}") from e
         try:
             registry = load_bindings(bindings_file)

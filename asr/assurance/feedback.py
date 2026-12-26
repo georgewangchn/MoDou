@@ -126,33 +126,48 @@ def plan_writeback(assessment: dict, policy: WritebackPolicy,
 
 
 # ── Board-authoritative correction state ─────────────────────────────────────
-def corrections_from_snapshot(snapshot) -> dict[str, dict]:
+def _id_rank(item_id: str) -> tuple[str, int]:
+    """Sort key for correction ids: prefix + numeric suffix (MD-1000 > MD-999)."""
+    m = re.fullmatch(r"([A-Za-z]+-)(\d+)", item_id or "")
+    return (m.group(1), int(m.group(2))) if m else (item_id or "", -1)
+
+
+def corrections_from_snapshot(snapshot, detected_by: str = "modou") -> dict[str, dict]:
     """Derive correction state from the board — the authority (§3.1).
 
-    A correction item is a work item with ``detected_by == modou`` carrying
-    ``modou-assessment://<asm>#<fingerprint>`` pointer evidence. State:
-    item done/cancelled ⇒ CLOSED; otherwise OPEN, except that within one
-    (subject, code) group only the newest open item is OPEN — older open
-    ones are SUPERSEDED (declared heuristic, design baseline §8).
+    A correction item is a work item with ``detected_by == <modou actor>``
+    carrying ``modou-assessment://<asm>#<fingerprint>`` pointer evidence.
+    State rules (declared heuristics, design baseline §8):
+
+    - a fingerprint with SEVERAL items (twins from earlier duplicates): any
+      open twin ⇒ OPEN — a closed twin must never hide an open one, or the
+      next run would mint yet another duplicate;
+    - item done/cancelled ⇒ CLOSED;
+    - within one (subject, code) group only the NEWEST open item (numeric id
+      suffix) is OPEN — older open ones are SUPERSEDED.
     """
-    found: dict[str, dict] = {}
+    twins: dict[str, list[dict]] = {}
     for item in snapshot.work_items.values():
-        if item.detected_by != "modou":
+        if item.detected_by != detected_by:
             continue
+        closed = item.status in _CLOSED_STATES
+        tm = _TITLE_RE.match(item.title or "")
         for ev in item.evidence:
             m = _POINTER_RE.search(ev.locator or "")
             if not m:
                 continue
-            fp = m.group(2)
-            if fp in found:
-                continue
-            tm = _TITLE_RE.match(item.title or "")
-            found[fp] = {
-                "id": item.id, "fingerprint": fp,
-                "state": "CLOSED" if item.status in _CLOSED_STATES else "OPEN",
+            twins.setdefault(m.group(2), []).append({
+                "id": item.id, "fingerprint": m.group(2),
+                "state": "CLOSED" if closed else "OPEN",
                 "subject": tm.group("subject") if tm else "",
                 "code": tm.group("code") if tm else "",
-            }
+            })
+    found: dict[str, dict] = {}
+    for fp, members in twins.items():
+        members.sort(key=lambda c: _id_rank(c["id"]))
+        newest = members[-1]
+        state = "OPEN" if any(c["state"] == "OPEN" for c in members) else "CLOSED"
+        found[fp] = {**newest, "state": state, "twins": len(members)}
     # supersede: newest open item per (subject, code) wins
     groups: dict[tuple[str, str], list[dict]] = {}
     for c in found.values():
@@ -160,7 +175,7 @@ def corrections_from_snapshot(snapshot) -> dict[str, dict]:
     for members in groups.values():
         open_ = [c for c in members if c["state"] == "OPEN"]
         if len(open_) > 1:
-            open_.sort(key=lambda c: c["id"])
+            open_.sort(key=lambda c: _id_rank(c["id"]))
             for older in open_[:-1]:
                 older["state"] = "SUPERSEDED"
     return found

@@ -31,10 +31,25 @@ class TransportError(Exception):
     """Raised when the board clone fails a transport precondition."""
 
 
-def _git(board: Path, *args: str) -> subprocess.CompletedProcess:
+def transport_git_env(network: bool = False) -> dict[str, str]:
+    """Env for board git commands.
+
+    Read-only probes keep the hermetic env (no global gitconfig steering).
+    Network commands (pull/push) must INHERIT the operator's git config —
+    credential helpers, ``url.*.insteadOf``, ``core.sshCommand`` live in the
+    global config, and stripping it makes an HTTPS push fail *after* the
+    correction items are already committed locally. Only the interactive
+    prompt stays disabled: missing credentials fail loud, never hang.
+    """
+    if not network:
+        return hermetic_git_env()
+    return {"GIT_TERMINAL_PROMPT": "0"}
+
+
+def _git(board: Path, *args: str, network: bool = False) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["git", "-C", str(board), *args],
-        capture_output=True, text=True, env=hermetic_git_env(),
+        capture_output=True, text=True, env=transport_git_env(network),
     )
 
 
@@ -107,13 +122,13 @@ def assert_synced_clone(board: Path) -> None:
 def push_board(board: Path) -> str:
     """pull --rebase then push the current branch; returns the pushed sha."""
     branch = current_branch(board)
-    pull = _git(board, "pull", "--rebase", "origin", branch)
+    pull = _git(board, "pull", "--rebase", "origin", branch, network=True)
     if pull.returncode != 0:
         raise TransportError(
             "git pull --rebase failed — resolve manually and push; correction "
             "items are already committed locally, never re-create them: "
             + pull.stderr.strip()[:300])
-    push = _git(board, "push", "origin", f"HEAD:{branch}")
+    push = _git(board, "push", "origin", f"HEAD:{branch}", network=True)
     if push.returncode != 0:
         raise TransportError(
             "git push failed — items are committed locally; resolve and push "

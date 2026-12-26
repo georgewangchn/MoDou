@@ -47,6 +47,7 @@ class DecisionRecord:
     raw_statement: str = ""
     source_refs: list[str] = field(default_factory=list)
     available_fields: list[str] = field(default_factory=list)
+    field_warnings: list[str] = field(default_factory=list)   # malformed input, honestly noted
     provenance: str = ""               # e.g. "moss-export@1:<path>"
 
     def commitment_digest(self) -> str:
@@ -79,6 +80,7 @@ class DecisionRecord:
             "missing_fields": sorted(
                 {"goal", "acceptance_criteria", "evidence_requirements",
                  "constraints", "deadline", "owner"} - set(known)) or None,
+            "field_warnings": self.field_warnings or None,
             "provenance": self.provenance or None,
             "note": ("decision baseline as exported by the Decision Runtime; "
                       "missing_fields are absent in the source, not omitted "

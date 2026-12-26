@@ -54,6 +54,7 @@ def grade_board(snapshot: BoardSnapshot, sample_rate: float = 0.0,
     """
     res = GradeResult()
     closure = snapshot.t0_closure()
+    today = today or _today()          # one clock per run
 
     for iid, item in snapshot.work_items.items():
         if item.type == "notice":
@@ -61,7 +62,7 @@ def grade_board(snapshot: BoardSnapshot, sample_rate: float = 0.0,
         elif item.status == "cancelled":
             res.tiers[iid], res.reasons[iid] = T2, "cancelled"
         elif item.status in ("doing", "blocked"):
-            if item.due_on and (today or _today()) > item.due_on:
+            if item.due_on and today > item.due_on:
                 res.tiers[iid], res.reasons[iid] = T1, (
                     f"overdue {item.status} (due_on {item.due_on}): deadline axis")
             else:

@@ -26,9 +26,11 @@
         "type": "object",
         "required": ["type", "source"],
         "properties": {
-          "type": { "enum": ["design", "item", "governance"] },
+          "type": { "enum": ["decision", "design", "item", "governance"] },
           "source": { "type": "string" },
-          "git_rev": { "type": "string" }
+          "git_rev": { "type": "string" },
+          "layer": { "enum": ["decision", "execution", "governance"] },
+          "provenance": { "type": "string" }
         }
       }
     },

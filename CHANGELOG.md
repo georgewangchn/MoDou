@@ -3,6 +3,34 @@
 本项目的全部显著变更记录在此。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.6.1] — 2026-12-26
+
+主题：**code review 修复**——独立评审 + 自审合并 13 项，全部修复并配回归
+（明细见审计文档 §10）。
+
+### 修复（行为变更）
+
+- **写回校准门禁强制化**：`board-writeback --execute/--push` 以 quality 账本
+  **当前指纹方案** PM precision ≥0.8 且 n≥20 为前置，否则 BLOCKED（exit 2）
+  ——「指标不可测 → 不写回，无例外」从文档约定变为 CLI 行为；旧代标记与
+  空账本同样不通过。
+- **pull/push 继承操作者 git 配置**：hermetic env（屏蔽全局 gitconfig）仅
+  用于只读探针；此前凭据助手被屏蔽，HTTPS push 会在纠偏项已本地提交后失败。
+- **同指纹孪生纠偏项**：任一开放孪生 ⇒ OPEN（关闭的孪生不再遮住开放的，
+  避免每轮重复建单）；「最新」按整数后缀排序（MD-1000 > MD-999）。
+- **模糊 create 认领**：不变（指纹证明），碰撞与恢复语义维持。
+- **信号事实 grounded in 板面**：自证信号的「零证据」陈述以板面
+  `item.evidence` 为准，不再取自 activity 计数（日志早于证据时曾断言假事实）。
+- **路径 token 抽取**：ASCII 起始 + 前导散文不吞、CJK 紧随扩展名可抽、
+  `./.hidden/x.md` 保留前导点、全角括号作边界；板内解析页声明「未应用
+  locator 引用的 commit」。
+- **决策绑定**：`cancelled` 项不再判 DEADLINE_BREACH；非 ISO `deadline`
+  置空并在 `field_warnings` 明示（绝不静默比较）；核心不再 import
+  `asr.adapters.moss`（中立 `AdapterError`，adapter 名经参数注入）。
+- **契约**：`assessment-c@1.0` 的 `baseline_refs[].type` 补 `decision`
+  （绑定后真实档此前过不了自家 schema），新增绑定路径契约测试。
+- CLI 写回 docstring 与路由表对齐（TARGET_MISS 双路由照常建单）。
+
 ## [3.6.0] — 2026-12-26
 
 主题：**P6b / P7b / P8 收口**——真实板定位符解析、巡检绑定贯通、纠偏闭环

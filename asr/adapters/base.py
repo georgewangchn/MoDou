@@ -20,6 +20,11 @@ from asr.assurance.board_model import BoardSnapshot
 from asr.assurance.decision_model import DecisionRecord
 
 
+class AdapterError(RuntimeError):
+    """Neutral base for adapter load failures — the core catches this, never a
+    runtime-specific exception type (anti-corruption on the error path too)."""
+
+
 @runtime_checkable
 class OrganizationAdapter(Protocol):
     """Read contract every organization adapter must fulfil."""

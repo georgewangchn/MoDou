@@ -422,10 +422,14 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
     """纠偏写回（P3）：把过门 findings 计划为纠偏 WorkItem，经官方 MCP 创建。
 
     默认 dry-run。--execute 才实写；纠偏项一律 backlog（PM 分诊=授权）。
-    决策层 findings（BASELINE_DEFICIENT/SPEC_INCOMPLETE/TARGET_MISS）不建
-    执行纠偏项——它们的去处是 MOSS 反馈通道。幂等：同 fingerprint 的 OPEN
-    纠偏项不重复创建；PM 标 fp 的指纹永不写回。失败记 PENDING 停止——绝不
-    盲目重试 create。--push 在全部创建成功后 pull --rebase → push。
+    路由表：BASELINE_DEFICIENT/SPEC_INCOMPLETE 不建执行纠偏项（去处是 MOSS
+    反馈通道）；TARGET_MISS 双路由（信封 outcome 信号 + 可执行缺口，照常
+    建单）。幂等：同 fingerprint 的 OPEN 纠偏项不重复创建——以**板面**为
+    权威（detected_by=modou + 指针证据），账本只是缓存；PM 标 fp 的指纹
+    永不写回。模糊 create 以指纹认领，id 碰撞不认领。失败记 PENDING 停止
+    ——绝不盲目重试 create。--push 在全部创建成功后 pull --rebase → push。
+    --execute/--push 以校准达标（quality 账本当前指纹方案 precision ≥0.8
+    且 n≥20）为前置——指标不可测即不写回，无例外。
 
     Exit codes: 0=all planned/created, 2=any failure or blocked.
     """
@@ -470,7 +474,7 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
     # The board is the authority on correction state (§3.1): fold its view
     # into the ledger first, so dedup survives a lost ledger or a second
     # MoDou instance.
-    board_corr = corrections_from_snapshot(snap)
+    board_corr = corrections_from_snapshot(snap, detected_by=policy.detected_by)
     reconciled = cledger.reconcile(board_corr, board=str(snap.project.get("id") or board))
     plan = plan_writeback(data, policy,
                           open_fingerprints=cledger.open_fingerprints()
@@ -502,6 +506,21 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
     if not execute:
         click.echo("Dry-run only. Re-run with --execute after review.")
         raise SystemExit(0)
+
+    # Calibration gate (design baseline §6.3, the writeback's ONLY
+    # precondition): PM-marked precision on the CURRENT fingerprint scheme.
+    # Unmeasurable → no writeback, no exception — staying in shadow mode is
+    # a legal terminal state.
+    from asr.assurance.calibration import QualityLedger, Thresholds
+    gate = Thresholds.precision_check(QualityLedger(
+        Path(quality_ledger) if quality_ledger
+        else Path(".modou/quality-ledger.jsonl")))
+    if not gate["pass"]:
+        click.echo(f"BLOCKED: calibration gate not met — PM-marked precision "
+                   f"{gate['value']} (required {gate['required']}). Writeback "
+                   f"stays disabled until board-calibrate passes on the current "
+                   f"fingerprint scheme (unmeasurable → no writeback).")
+        raise SystemExit(2)
 
     # OuSheng's write gate commits all of .ousheng/ in one shot — a dirty
     # clone would sweep unrelated local edits into MoDou's correction commit;
