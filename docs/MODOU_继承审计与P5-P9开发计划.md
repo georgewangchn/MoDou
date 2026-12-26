@@ -129,6 +129,13 @@
 - 指纹算法变更（3.3.0）是**用户可见行为变更**且**带账本分代**（3.4.0）：旧档/旧账本指纹与 `content-v1` 不兼容，质量账本旧代条目自动失效（precision 与 fp 黑名单只认当前代），PM 需按新指纹重标后校准裁决才可能回到 CALIBRATED——已在 CHANGELOG 声明。
 - 本文档随各阶段推进更新状态列；每阶段验收不达标即停，停在影子模式是合法终态。
 
+## 9. 实测记录（真实板 tide-datax @e056987c，只读）
+
+- P5：`board-assess --no-llm` 全管线 8 designs → INCONCLUSIVE（plumbing 诚实态），`board=tide-datax`（嵌套 project.yaml 修复前为目录名）。
+- P5.1：`.ousheng/.gitignore`（`me`/`repos.yaml`）实证——收窄后的脏判定在真实 macOS 克隆（`?? .DS_Store`）可执行；质量账本 21 条旧代标记（19 tp / 2 fp）按分代规则自动失效。
+- P6b：定位符 token 抽取后全板可机械核验证据 171→263/871（document 18→49、deployment 1→27、log 0→17、manual_check 5→26、test_result 2→9）；纯文本声明保持 UNRESOLVED。
+- P6 增量一：activity 2259 事件零丢弃（status_changed 866 / evidence_added 892 / created 218 / design_decided 5）；`git_commit` 证据 135/135 RESOLVED（修复前 0，映射源 = 板上工作树 `repos.yaml`）；design provenance：4/8 agreed 无 `design_decided` 记录（doc-lifecycle / layered-data-dev / mq-datalayer / om-data-plane），model-config-ownership 有记录（其 activity 时间戳与 frontmatter `decided_at` 微秒级一致）——PMMARK 对其「born-agreed 手写落地」的判定被确定性事实推翻，属疑似误报。
+
 ## 10. Code review 记录（2026-12-26，`95be8ea..c73372a` 全量 diff）
 
 独立评审员 + 自审，合并去重 13 项，**全部修复并配回归**（3.6.1）：
@@ -148,10 +155,3 @@
 | S1 | P1 | 信号「零证据」陈述取自 activity 计数——日志早于证据时会断言假事实 | 以板面 `item.evidence` 为准 |
 | S2 | P2 | `detected_by` 硬编码与策略可配不一致 | 参数化 |
 | S3 | P2 | 分级中 `_today()` 循环内逐项调用 | 每次 run 取一次 |
-
-## 9. 实测记录（真实板 tide-datax @e056987c，只读）
-
-- P5：`board-assess --no-llm` 全管线 8 designs → INCONCLUSIVE（plumbing 诚实态），`board=tide-datax`（嵌套 project.yaml 修复前为目录名）。
-- P5.1：`.ousheng/.gitignore`（`me`/`repos.yaml`）实证——收窄后的脏判定在真实 macOS 克隆（`?? .DS_Store`）可执行；质量账本 21 条旧代标记（19 tp / 2 fp）按分代规则自动失效。
-- P6b：定位符 token 抽取后全板可机械核验证据 171→263/871（document 18→49、deployment 1→27、log 0→17、manual_check 5→26、test_result 2→9）；纯文本声明保持 UNRESOLVED。
-- P6 增量一：activity 2259 事件零丢弃（status_changed 866 / evidence_added 892 / created 218 / design_decided 5）；`git_commit` 证据 135/135 RESOLVED（修复前 0，映射源 = 板上工作树 `repos.yaml`）；design provenance：4/8 agreed 无 `design_decided` 记录（doc-lifecycle / layered-data-dev / mq-datalayer / om-data-plane），model-config-ownership 有记录（其 activity 时间戳与 frontmatter `decided_at` 微秒级一致）——PMMARK 对其「born-agreed 手写落地」的判定被确定性事实推翻，属疑似误报。
