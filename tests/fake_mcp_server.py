@@ -44,6 +44,16 @@ for line in sys.stdin:
             else:
                 reply(req["id"], {"content": [{"type": "text", "text": "not found"}],
                                   "isError": True})
+        elif name == "get_evidence":
+            # replay the evidence this fake has recorded for the work item
+            want = args.get("id") or args.get("work_id")
+            evs = [json.loads(l)["params"]["arguments"]
+                   for l in open(sys.argv[1])
+                   if '"add_evidence"' in l
+                   and json.loads(l)["params"]["arguments"].get("work_id") == want]
+            reply(req["id"], {"content": [{"type": "text",
+                                           "text": json.dumps(evs, ensure_ascii=False)}],
+                              "isError": False})
         else:
             reply(req["id"], {"content": [{"type": "text",
                                            "text": f"ok:{name}"}], "isError": False})

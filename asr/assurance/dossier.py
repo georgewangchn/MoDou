@@ -26,6 +26,35 @@ from asr.git_read import git_read as _git
 
 PAGE_CAP_BYTES = 8 * 1024  # per-page content cap; truncation is noted in-page
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
+
+# Locators on real boards are messy prose: "docs/audits/x.md @ 079da2c（data.git）",
+# "data.git@8f62c62..7e9a2aa（六 commit）", "docs/acceptance/T-036.md@9240d44",
+# "unittest discover 395 OK". MoDou extracts what is mechanically checkable
+# (a path token, a commit-ish token) and leaves pure prose honestly UNRESOLVED.
+_PATH_TOKEN_RE = re.compile(
+    r"(\.?[\w.\-/一-鿿（）()-]*?\.(?:md|log|txt|json|csv|html|pdf|py|sh|ya?ml|sql))"
+    r"(?=@|\s|（|$|,|;)", re.UNICODE)
+_SHA_TOKEN_RE = re.compile(r"(?<![0-9a-fA-F])([0-9a-f]{7,40})(?![0-9a-fA-F])")
+
+
+def _extract_path_token(loc: str) -> str:
+    m = _PATH_TOKEN_RE.search(loc)
+    return m.group(1).lstrip("./") if m else ""
+
+
+def _extract_sha_token(loc: str) -> str:
+    m = _SHA_TOKEN_RE.search(loc)
+    return m.group(1) if m else ""
+
+
+def _resolve_commit(repo: str, system: str, sha: str) -> tuple[str, str, str]:
+    proc = _git(Path(repo), "rev-parse", "--verify", "-q", f"{sha}^{{commit}}")
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return "UNRESOLVED", (
+            f"git commit {sha} not found in mapped repo ({system}: {repo})"), "none"
+    show = _git(Path(repo), "show", "-s",
+                "--format=%H%n%an <%ae>%n%ad%n%s", sha)
+    return "RESOLVED", _cap(show.stdout or f"commit {sha}"), "repo"
 PROTOCOL_VERSION = "item-v1+design-v1"
 
 
@@ -56,48 +85,84 @@ def _resolve_locator(snapshot: BoardSnapshot, ev: EvidenceEntry,
     """Resolve an evidence locator against the pinned board snapshot.
 
     Returns (status, content, channel): status ∈ RESOLVED | UNRESOLVED;
-    channel ∈ board | repo | none — *where* it resolved. Board-internal
-    paths resolve via git show at the pinned rev. Bare SHAs resolve against
-    the system→code-repo map (working-tree ``.ousheng/repos.yaml`` convention,
-    machine-local — source recorded in the context page). A path-shaped
-    locator missing from the board tree gets one honest second chance in
-    the item's mapped code repo — resolved against that repo's *working
-    tree HEAD* (unpinned), which the page states explicitly. External URLs
-    stay unresolved — honestly noted.
+    channel ∈ board | repo | none — *where* it resolved. Resolution order:
+
+    ① exact — a bare SHA (code repo via the system→repo map) or an exact
+       board path at the pinned rev;
+    ② path token — real locators are prose like
+       ``docs/acceptance/T-036.md@9240d44``: the embedded path is tried on
+       the board tree, then on the item's mapped code repo HEAD (unpinned —
+       stated on the page);
+    ③ commit token — ``data.git@8f62c62..7e9a2aa``: the embedded commit-ish
+       token is verified in the mapped repo (commit summary only; the
+       document body is not pretended to be fetched);
+    ④ nothing mechanically checkable (pure prose such as
+       ``unittest discover 395 OK``) → honestly UNRESOLVED. A self-declared
+       result string is a claim, never evidence MoDou verified.
+
+    The repo map is the board's working-tree ``.ousheng/repos.yaml``
+    convention (machine-local — source recorded in the context page).
     """
     loc = ev.locator.strip()
     if not loc:
         return "UNRESOLVED", "empty locator", "none"
+    if loc.startswith(("http://", "https://", "ssh://")):
+        return "UNRESOLVED", f"external locator not fetched: {loc}", "none"
+    repo = (snapshot.repo_map or {}).get(system or "", "")
+    notes: list[str] = []
+
+    # ① exact forms
     if _SHA_RE.match(loc):
-        repo = (snapshot.repo_map or {}).get(system or "", "")
         if not repo:
             return "UNRESOLVED", (
                 f"git commit {loc}: existence check requires code-repo mapping "
                 f"(system→repo), not available in this run"), "none"
-        proc = _git(Path(repo), "rev-parse", "--verify", "-q", f"{loc}^{{commit}}")
-        if proc.returncode != 0 or not proc.stdout.strip():
-            return "UNRESOLVED", (
-                f"git commit {loc} not found in mapped repo "
-                f"({system}: {repo})"), "none"
-        show = _git(Path(repo), "show", "-s",
-                    "--format=%H%n%an <%ae>%n%ad%n%s", loc)
-        return "RESOLVED", _cap(show.stdout or f"commit {loc}"), "repo"
-    if loc.startswith(("http://", "https://", "ssh://")):
-        return "UNRESOLVED", f"external locator not fetched: {loc}", "none"
-    # Board-internal path?
+        return _resolve_commit(repo, system, loc)
     proc = _git(snapshot.board_dir, "cat-file", "-e", f"{snapshot.rev}:{loc}")
     if proc.returncode == 0:
         show = _git(snapshot.board_dir, "show", f"{snapshot.rev}:{loc}")
         if show.returncode == 0:
             return "RESOLVED", _cap(show.stdout), "board"
         return "UNRESOLVED", f"read failed: git rc={show.returncode}", "none"
-    # Path-shaped but not in the board tree: one honest second chance in the
-    # item's mapped code repo, at that repo's working-tree HEAD (unpinned —
-    # the provenance line in the page keeps this from masquerading as
-    # pinned evidence). Free-text locators (no "/" and no file extension)
-    # do not get this chance — they are IDs, not paths.
-    repo = (snapshot.repo_map or {}).get(system or "", "")
-    path_shaped = "/" in loc or loc.endswith((".md", ".log", ".txt", ".json"))
+
+    # ② path token embedded in the locator prose
+    path_tok = _extract_path_token(loc)
+    if path_tok and path_tok != loc:
+        notes.append(f"path token {path_tok!r}")
+        proc = _git(snapshot.board_dir, "cat-file", "-e",
+                    f"{snapshot.rev}:{path_tok}")
+        if proc.returncode == 0:
+            show = _git(snapshot.board_dir, "show", f"{snapshot.rev}:{path_tok}")
+            if show.returncode == 0:
+                return "RESOLVED", (
+                    f"[path extracted from locator: {loc}]\n"
+                    + _cap(show.stdout)), "board"
+        if repo and Path(repo).exists():
+            proc = _git(Path(repo), "cat-file", "-e", f"HEAD:{path_tok}")
+            if proc.returncode == 0:
+                show = _git(Path(repo), "show", f"HEAD:{path_tok}")
+                if show.returncode == 0:
+                    return "RESOLVED", (
+                        f"[path extracted from locator: {loc}; resolved against "
+                        f"{system} repo HEAD — unpinned working tree, not the "
+                        f"board's as_of rev]\n" + _cap(show.stdout)), "repo"
+
+    # ③ commit token embedded in the locator prose
+    sha_tok = _extract_sha_token(loc)
+    if sha_tok and sha_tok != loc:
+        if not repo:
+            notes.append(f"commit token {sha_tok} needs code-repo mapping")
+        else:
+            status, content, channel = _resolve_commit(repo, system, sha_tok)
+            if status == "RESOLVED":
+                return "RESOLVED", (
+                    f"[commit reference extracted from locator: {loc}; commit "
+                    f"verified, document body not fetched]\n" + content), channel
+            notes.append(f"commit token {sha_tok} not found in mapped repo")
+
+    # ④ plain path-shaped locator → the mapped repo (previous behaviour)
+    path_shaped = "/" in loc or loc.endswith(
+        (".md", ".log", ".txt", ".json"))
     if repo and Path(repo).exists() and path_shaped:
         proc = _git(Path(repo), "cat-file", "-e", f"HEAD:{loc}")
         if proc.returncode == 0:
@@ -106,10 +171,14 @@ def _resolve_locator(snapshot: BoardSnapshot, ev: EvidenceEntry,
                 return "RESOLVED", (
                     f"[resolved against {system} repo HEAD — unpinned working "
                     f"tree, not the board's as_of rev]\n" + _cap(show.stdout)), "repo"
-        return "UNRESOLVED", (
-            f"locator not found in board tree at {snapshot.rev} nor in mapped "
-            f"repo {system} HEAD: {loc}"), "none"
-    return "UNRESOLVED", f"locator not found in board tree at {snapshot.rev}: {loc}", "none"
+        notes.append("not found in board tree nor mapped repo HEAD")
+    elif path_shaped:
+        notes.append(f"not found in board tree at {snapshot.rev}")
+    else:
+        notes.append("free-text locator: no path or commit token to check "
+                     "(self-declared claim, not verified evidence)")
+    reason = "; ".join(notes) if notes else f"not found in board tree at {snapshot.rev}"
+    return "UNRESOLVED", f"{reason}: {loc}", "none"
 
 
 def _item_page(item: WorkItem) -> str:

@@ -41,6 +41,43 @@ class OrganizationAdapter(Protocol):
         ...
 
 
+@runtime_checkable
+class CorrectionSink(Protocol):
+    """Write contract for authorized correction writeback (P3+).
+
+    Before P8 the write path lived in ``asr/assurance/feedback.py`` hard-coding
+    OuSheng's MCP tool names — a leak through the anti-corruption layer (audit
+    R8). The core now speaks only this protocol; the OuSheng adapter implements
+    it over its MCP client. Implementations wrap the organization runtime's
+    official write channel and nothing else — never hand-edited files. Every
+    method may raise; the core's at-most-once logic decides what a raise means
+    (a timed-out create may have succeeded: ``item_exists`` then
+    ``item_matches_fingerprint`` settle it before anything is adopted).
+    """
+
+    def create_correction(self, new_id: str, item_type: str, title: str,
+                          system: str, detected_by: str) -> None:
+        """Create a correction work item (starts in the runtime's triage state)."""
+        ...
+
+    def attach_pointer(self, new_id: str, assessment_id: str, fingerprint: str,
+                      note: str) -> None:
+        """Attach an assessment-pointer evidence entry to the correction item."""
+        ...
+
+    def item_exists(self, item_id: str) -> bool:
+        """Whether a work item with this id already exists on the board."""
+        ...
+
+    def item_matches_fingerprint(self, item_id: str, fingerprint: str) -> bool:
+        """Whether the existing item carries THIS correction's fingerprint.
+
+        False when unknown — a pre-existing item that cannot be proven to be
+        the same correction must never be adopted (id collision ≠ recovery).
+        """
+        ...
+
+
 _REGISTRY: dict[str, OrganizationAdapter] = {}
 
 

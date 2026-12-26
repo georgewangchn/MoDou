@@ -207,8 +207,10 @@ def feedback_from_assessment_dict(data: dict, *,
     binding = scope.get("decision_binding")
     decision = None
     if isinstance(binding, dict):
+        # scope stores the full claim (decision_id key); the envelope block
+        # uses the schema's shorter `id` key (DecisionBinding.to_envelope)
         decision = {
-            "id": binding.get("decision_id"),
+            "id": binding.get("decision_id") or binding.get("id"),
             "bound_version": binding.get("bound_version"),
             "resolved_version": binding.get("resolved_version"),
             "version_source": binding.get("version_source"),

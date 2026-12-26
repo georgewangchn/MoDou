@@ -13,7 +13,7 @@ Builder 只作为**被评估的执行插件**，不参与评估判定。
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-3.5.0-4CAF50?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.6.0-4CAF50?style=flat-square)](./CHANGELOG.md)
 [![CI](https://github.com/georgewangchn/MoDou/actions/workflows/ci.yml/badge.svg)](https://github.com/georgewangchn/MoDou/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](#)
@@ -182,7 +182,8 @@ asr assess --project my_project --no-analyzer
 | `asr run --project <dir> [--max-iterations N]` | B | 收敛插件（Builder → Tester → Analyzer） |
 | `asr board-assess --board <dir> [--design T…] [--item ID…] [--repo-map <file>] [--bindings <file>] [--moss-export <file>]` | C | 影子两级偏差分析（只读）；`--no-llm` plumbing 模式；activity 执行史页 + `.ousheng/repos.yaml` 自动读取（`git_commit` 证据核验）；决策绑定注册表 + MOSS 导出对账 |
 | `asr board-calibrate --suite <dir> [--rounds 3]` | C | 注入校准（写回的唯一前置，全部轮次通过才算达标） |
-| `asr board-writeback --assessment <asm.json> [--execute] [--push]` | C | 纠偏写回（默认 dry-run；仅经官方 MCP；决策层 finding 路由 MOSS 通道不建单；指纹内容寻址幂等 + fp 黑名单；`--push` 经 `pull --rebase` 发布；脏克隆预检拒执行） |
+| `asr board-writeback --assessment <asm.json> [--execute] [--push]` | C | 纠偏写回（默认 dry-run；仅经官方 MCP `CorrectionSink`；基准质量 finding 路由 MOSS 通道不建单；板权威去重 OPEN/CLOSED/SUPERSEDED + 指纹认领 + fp 黑名单；`--push` 经 `pull --rebase` 发布；脏/未同步克隆预检拒执行） |
+| `asr assessment-show --assessment <asm.json> --fingerprint <fp>` | C | 解析板上 `modou-assessment://` 指针为可读详情（板上只放指针，T10） |
 | `asr board-watch --board <dir> [--once] [--interval S] [--repo-map <file>]` | C | 定时影子巡检（cycle 隔离；last-run.json 非阻塞信号） |
 | `asr board-trend [--store-dir <dir>]` | C | 趋势汇总（状态分布 / 偏差直方 / 复发与解决指纹） |
 | `asr board-mark --assessment <asm> --verdict tp\|fp --by pm` | C | PM 抽检标记（precision 账本，写回资格数据源） |
@@ -235,7 +236,8 @@ MoDou/
 │   │   └── xcheck.py             #   与 converge 的四分类对账
 │   ├── adapters/                 # 防腐层
 │   │   ├── base.py               #   OrganizationAdapter 协议 + 注册表
-│   │   └── ousheng/              #   唯一知道 board 格式的模块（快照 + MCP client）
+│   │   ├── ousheng/              #   唯一知道 board 格式的模块（快照 + MCP client + CorrectionSink + 传输）
+│   │   └── moss/                  #   决策运行时 adapter（moss-export@1 文件导出）
 │   ├── agents/                   # Builder / Tester / Analyzer + opencode 后端
 │   ├── controller/convergence.py # 控制论收敛引擎（模式 B）
 │   ├── plugins.py + verifiers/   # Verifier Plugin SDK + 内置验证器

@@ -432,6 +432,7 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
     import json as _json
 
     from asr.adapters.ousheng.mcp_client import OuShengMCPClient
+    from asr.adapters.ousheng.sink import OuShengCorrectionSink
     from asr.adapters.ousheng.snapshot import load_snapshot
     from asr.adapters.ousheng.transport import (
         TransportError,
@@ -444,6 +445,7 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
         WRITEBACK_EXCLUDED_CODES,
         CorrectionsLedger,
         WritebackPolicy,
+        corrections_from_snapshot,
         execute_writeback,
         false_positive_fingerprints,
         plan_writeback,
@@ -465,11 +467,20 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
     policy = WritebackPolicy(min_severity=min_severity, max_items=max_items)
     cledger = CorrectionsLedger(Path(corrections_ledger) if corrections_ledger
                                 else Path(".modou/corrections.jsonl"))
+    # The board is the authority on correction state (§3.1): fold its view
+    # into the ledger first, so dedup survives a lost ledger or a second
+    # MoDou instance.
+    board_corr = corrections_from_snapshot(snap)
+    reconciled = cledger.reconcile(board_corr, board=str(snap.project.get("id") or board))
     plan = plan_writeback(data, policy,
-                          open_fingerprints=cledger.open_fingerprints(),
+                          open_fingerprints=cledger.open_fingerprints()
+                          | {fp for fp, c in board_corr.items() if c["state"] == "OPEN"},
                           fp_fingerprints=false_positive_fingerprints(
                               Path(quality_ledger) if quality_ledger
                               else Path(".modou/quality-ledger.jsonl")))
+    if reconciled:
+        click.echo(f"Reconciled {len(reconciled)} correction(s) against the board "
+                   f"({sum(1 for r in reconciled if r['state'] == 'OPEN')} open).")
 
     mode = "EXECUTE" if execute else "DRY-RUN"
     click.echo(f"Writeback {mode} | assessment={data['assessment_id']} "
@@ -505,7 +516,8 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
         raise SystemExit(2) from None
 
     with OuShengMCPClient(str(Path(board).resolve())) as client:
-        results = execute_writeback(plan, client, actor, cledger,
+        sink = OuShengCorrectionSink(client, actor=actor)
+        results = execute_writeback(plan, sink, cledger,
                                     board=str(snap.project.get("id") or board),
                                     policy=policy, dry_run=False)
     failed = [c for c in results if c.state != "CREATED"]
@@ -545,9 +557,13 @@ def board_writeback(assessment, board, execute, push, actor, corrections_ledger,
               help="PM quality ledger for envelope confidence (default .modou/quality-ledger.jsonl)")
 @click.option("--repo-map", default=None, type=click.Path(exists=True),
               help="System→code-repo mapping file for git_commit evidence checks")
+@click.option("--bindings", "bindings_file", default=None, type=click.Path(exists=True),
+              help="Decision binding registry (subject → decision id+version)")
+@click.option("--moss-export", "decision_export", default=None, type=click.Path(exists=True),
+              help="Decision Runtime export (moss-export@1) re-read every cycle")
 def board_watch(board, store_dir, interval, once, no_fetch, designs,
                 sample_rate, rules_file, rules_ref, workdir,
-                feedback_dir, ledger, repo_map):
+                feedback_dir, ledger, repo_map, bindings_file, decision_export):
     """定时影子巡检（P4）：fetch→定 sha→评估→存档→趋势账本，循环。
 
     无人值守纪律：每周期隔离，任何失败记入周期日志后继续（BLOCKED 是周期
@@ -564,7 +580,9 @@ def board_watch(board, store_dir, interval, once, no_fetch, designs,
                   rules_ref=rules_ref, workdir=workdir,
                   feedback_dir=feedback_dir,
                   ledger_path=ledger or ".modou/quality-ledger.jsonl",
-                  repo_map=repo_map)
+                  repo_map=repo_map,
+                  bindings_file=bindings_file,
+                  decision_export=decision_export)
     if once:
         s = _aio.run(run_cycle(1, Path(board).resolve(), store, **kwargs))
         click.echo(f"cycle {s.cycle} rev={s.rev[:10]} subjects={len(s.statuses)} "
@@ -660,6 +678,54 @@ def board_mark(assessment, finding_index, fingerprint, verdict, marked_by, note,
     n, p = led.precision()
     click.echo(f"Marked {fingerprint} as {verdict} by {marked_by}. "
                f"Ledger: n={n}, precision={p if p is None else f'{p:.0%}'}")
+
+
+@cli.command(name="assessment-show")
+@click.option("--assessment", required=True, type=click.Path(exists=True),
+              help="Stored assessment JSON (ASM-*.json from the assessment store)")
+@click.option("--fingerprint", default=None,
+              help="Show only the finding with this fingerprint (pointer: …#<fingerprint>)")
+@click.option("--index", "finding_index", default=None, type=int,
+              help="Show only the finding at this 0-based index")
+def assessment_show(assessment, fingerprint, finding_index):
+    """解析纠偏指针（T10）：板上的纠偏项只带 modou-assessment://<id>#<指纹>
+    指针，详情留在 MoDou 存档——本命令把指针解析成可读的
+    expected/actual/recommendation/证据引用，供 PM 与执行者查看。
+
+    评估链路只读：不写 board，不改存档。退出码：0=找到，2=未找到。
+    """
+    import json as _json
+
+    data = _json.loads(Path(assessment).read_text())
+    findings = data.get("findings", [])
+    if fingerprint is not None:
+        hits = [f for f in findings if f.get("fingerprint") == fingerprint]
+    elif finding_index is not None:
+        hits = [findings[finding_index]] if 0 <= finding_index < len(findings) else []
+    else:
+        hits = findings
+    if not hits:
+        click.echo(f"No matching finding in {data.get('assessment_id', assessment)}")
+        raise SystemExit(2)
+    click.echo(f"Assessment {data.get('assessment_id')} [{data.get('kind', '?')}:"
+               f"{data.get('subject', data.get('project', '?'))}] "
+               f"status={data.get('status')}")
+    for f in hits:
+        click.echo("-" * 60)
+        click.echo(f"[{f.get('code')}][{f.get('severity')}] conf={f.get('confidence')} "
+                   f"fingerprint={f.get('fingerprint')}")
+        click.echo(f"  subject : {f.get('subject')}")
+        click.echo(f"  expected: {f.get('expected') or f.get('message') or ''}")
+        click.echo(f"  actual  : {f.get('actual') or ''}")
+        click.echo(f"  evidence: {', '.join(f.get('evidence_refs') or f.get('evidence') or [])}")
+        if f.get("recommendation"):
+            click.echo(f"  recommend: {f.get('recommendation')}")
+        if f.get("rationale"):
+            click.echo(f"  rationale: {f.get('rationale')}")
+    # pointer form for pasting onto the board / into triage notes
+    if fingerprint:
+        click.echo("-" * 60)
+        click.echo(f"pointer: modou-assessment://{data.get('assessment_id')}#{fingerprint}")
 
 
 @cli.command(name="run-dag")

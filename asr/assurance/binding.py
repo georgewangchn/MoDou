@@ -60,6 +60,17 @@ class DecisionBinding:
             "resolution_note": self.resolution_note or None,
         }
 
+    def to_envelope(self) -> dict:
+        """Decision block of the feedback envelope (schema feedback@1.1)."""
+        d = self.decision
+        return {
+            "id": self.decision_id,
+            "bound_version": self.version or None,
+            "resolved_version": d.version if d else None,
+            "version_source": d.version_source if d else None,
+            "registry_path": self.registry_path or None,
+        }
+
 
 def load_bindings(path: Path | str) -> dict[str, dict]:
     """Load and validate the binding registry (fail-loud on bad structure)."""

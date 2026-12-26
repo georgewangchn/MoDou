@@ -3,6 +3,47 @@
 本项目的全部显著变更记录在此。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.6.0] — 2026-12-26
+
+主题：**P6b / P7b / P8 收口**——真实板定位符解析、巡检绑定贯通、纠偏闭环
+板权威化与审计存档。
+
+### 新增（Experimental）
+
+- **定位符 token 抽取解析**（P6b）：真实板证据定位符多为散文
+  （`docs/x.md@9240d44`、`data.git@8f62c62..7e9a2aa（六 commit）`、
+  `unittest discover 395 OK`）。三级机械解析：精确形 → 路径 token（板内
+  pinned → 映射仓 HEAD，页内标注 unpinned）→ commit token（映射仓内
+  核验，页内声明「commit 已核验、文档正文未取」）。纯文本结果串保持
+  诚实 UNRESOLVED（「self-declared claim, not verified evidence」）。真实板
+  可机械核验证据 171→263/871。
+- **`board-watch --bindings/--moss-export`**（P7b）：每周期重读导出对账。
+- **板权威纠偏状态**（P8）：`corrections_from_snapshot` 从板面派生
+  OPEN / CLOSED / SUPERSEDED（`detected_by: modou` + `modou-assessment://`
+  指针证据；同 subject+code 仅最新开放项为 OPEN，其余 SUPERSEDED——声明式
+  启发式）；`CorrectionsLedger.reconcile` 写回前折入板态——账本丢失或第二
+  实例也不会重复建单。
+- **`CorrectionSink` 协议**（P8）：写路径下沉 `asr/adapters/ousheng/sink.py`，
+  核心 `assurance/feedback.py` 不再含任何 MCP 工具名（继承审计 R8 闭环）。
+- **审计存档**（P8/D8）：案卷 sidecar `<ASM>.dossier.md`（+ sha256）、
+  prompt 哈希、token 计数、LLM 原文、协议版本、解析状态入
+  `scope.audit`；模型标识经 opencode 后端不可观测则记 null（绝不猜）。
+- **`asr assessment-show --fingerprint`**：把板上 `modou-assessment://`
+  指针解析为可读的 expected/actual/recommendation/证据引用——T10
+  「板上只放指针」不变，执行者与 PM 有了详情的去处（继承审计 R5 正解）。
+
+### 行为变更（模式 C）
+
+- **模糊 create 以指纹认领，不以 id 认领**：create 失败且项已存在时，只有
+  `get_evidence` 证明既有项携带**同一指纹**才按半成功恢复；否则视为 id
+  碰撞（账本丢失后重新编号等），记 PENDING、绝不改指、留人处理。
+- 写回去重集合 = 账本 OPEN ∪ 板面 OPEN（板为权威，统一方案 §3.1）。
+
+### 文档
+
+- 继承审计文档：P6b/P7b/P8 标完成并列余项；§9 实测追加解析率数据。
+- 联测清单 B7：指针解析命令与板面派生状态说明。
+
 ## [3.5.0] — 2026-12-25
 
 主题：**P6 余项 + P5 收口 + P7 决策绑定**（按继承审计 review 顺序 1→2→3

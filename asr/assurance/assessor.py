@@ -77,6 +77,10 @@ class AssessorResult:
     raw_text: str = ""
     parse_ok: bool = True
     parse_notes: list[str] = field(default_factory=list)
+    # ── audit trail (design baseline §6.4: auditable, attributable, replayable
+    # on the dossier + protocol): what exactly was asked and answered.
+    prompt_sha256: str = ""
+    tokens: dict | None = None      # {"prompt", "completion", "total"}
 
 
 def _parse_kv(text: str, key: str, default: str) -> str:
@@ -171,6 +175,17 @@ async def _opencode_with_retry(prompt: str, workdir: Path):
 
 async def assess_dossier(dossier, workdir: Path) -> AssessorResult:
     """Run the LLM assessor over a dossier. Raises on opencode/env failure
-    after bounded retry (pipeline maps that to BLOCKED, never PASS)."""
-    text, _pt, _ct, _tt = await _opencode_with_retry(build_prompt(dossier), Path(workdir))
-    return parse_assessor_output(text, dossier.kind)
+    after bounded retry (pipeline maps that to BLOCKED, never PASS).
+
+    The result carries the prompt hash and token counts so the assessment
+    archive can prove *what was asked* — the model identity is whatever the
+    opencode backend selected and is not observable here (recorded as null
+    in the audit block rather than guessed)."""
+    import hashlib
+
+    prompt = build_prompt(dossier)
+    text, pt, ct, tt = await _opencode_with_retry(prompt, Path(workdir))
+    result = parse_assessor_output(text, dossier.kind)
+    result.prompt_sha256 = "sha256:" + hashlib.sha256(prompt.encode()).hexdigest()
+    result.tokens = {"prompt": pt, "completion": ct, "total": tt}
+    return result

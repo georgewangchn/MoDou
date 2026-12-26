@@ -257,3 +257,29 @@ def test_envelope_v1_1_carries_completion_states_and_binding(tmp_path):
     assert d2["execution_completed"] is None          # unknown ≠ guessed
     assert d2["decision"]["id"] == "D-1"
     assert [f["code"] for f in d2["decision_findings"]] == ["TARGET_MISS"]
+
+
+# ── P7b: board-watch carries bindings every cycle ───────────────────────────
+def test_watch_cycle_carries_bindings(tmp_path):
+    from asr.assurance.store import AssessmentStore
+    from asr.assurance.watch import run_cycle
+
+    board = build_board(tmp_path / "b")
+    exp = _write_export(tmp_path / "e.json", [{
+        "id": "D-1", "title": "分层开发决策", "owner": "data",
+        "deadline": "2026-12-31", "raw_statement": "决定分层开发"}])
+    decisions = load_export(exp)
+    reg = _registry(tmp_path, {"layered": {
+        "decision_id": "D-1", "version": decisions["D-1"].version,
+        "bound_by": "pm"}})
+    store = AssessmentStore(tmp_path / "s")
+    with patch("asr.assurance.pipeline.assess_dossier", side_effect=_fake):
+        s = asyncio.run(run_cycle(
+            1, board, store, fetch=False, bindings_file=reg,
+            decision_export=exp, feedback_dir=tmp_path / "fb"))
+    assert not s.errors
+    entries = store.entries()
+    a = store.load(next(e for e in entries if e["subject"] == "layered")["assessment_id"])
+    assert a["scope"]["decision_binding"]["decision_id"] == "D-1"
+    env = json.loads(next((tmp_path / "fb").glob("FB-*.json")).read_text())
+    assert env["decision"]["id"] == "D-1"

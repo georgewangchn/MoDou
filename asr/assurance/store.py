@@ -32,6 +32,18 @@ class AssessmentStore:
             }, ensure_ascii=False) + "\n")
         return path
 
+    def save_dossier(self, assessment_id: str, rendered: str) -> Path:
+        """Persist the assessor's full input next to the assessment (D8 audit).
+
+        Replay promise (design baseline §6.4) is scoped to dossier +
+        protocol: with the sidecar and the assessment's audit block (prompt
+        hash, raw output, protocol version) a reviewer can see exactly what
+        the assessor was shown and what it answered.
+        """
+        path = self.root / f"{assessment_id}.dossier.md"
+        path.write_text(rendered)
+        return path
+
     def entries(self) -> list[dict]:
         if not self._index.exists():
             return []

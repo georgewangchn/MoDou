@@ -6,9 +6,11 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from asr.adapters.ousheng.sink import OuShengCorrectionSink, pointer_locator
 from asr.assurance.feedback import (
     CorrectionsLedger,
     WritebackPolicy,
+    corrections_from_snapshot,
     execute_writeback,
     false_positive_fingerprints,
     plan_writeback,
@@ -173,7 +175,7 @@ def test_execute_writeback_at_most_once(tmp_path):
 
     plan = plan_writeback(data, WritebackPolicy(), set(), set())
     with Failing(str(tmp_path)) as c:
-        results = execute_writeback(plan, c, "modou", led, "b",
+        results = execute_writeback(plan, OuShengCorrectionSink(c), led, "b",
                                     WritebackPolicy(), dry_run=False)
     assert all(r.state == "FAILED" for r in results)
     assert led.entries()[0]["state"] == "PENDING"
@@ -181,21 +183,29 @@ def test_execute_writeback_at_most_once(tmp_path):
     # successful server
     plan2 = plan_writeback(data, WritebackPolicy(), set(), set())
     with OuShengMCPClient(str(tmp_path), cmd=[sys.executable, FAKE, str(tmp_path / "mcp.log")]) as c:
-        results = execute_writeback(plan2, c, "modou", led, "b",
+        results = execute_writeback(plan2, OuShengCorrectionSink(c), led, "b",
                                     WritebackPolicy(), dry_run=False)
     assert all(r.state == "CREATED" for r in results)
     # re-plan with the now-open fingerprints → empty (idempotent)
     assert plan_writeback(data, WritebackPolicy(), led.open_fingerprints(), set()) == []
 
 
+def _seed(logf, name, args):
+    with logf.open("a") as fh:
+        fh.write(json.dumps({"method": "tools/call", "params": {
+            "name": name, "arguments": args}}) + "\n")
+
+
 def test_execute_half_done_recovery(tmp_path):
-    """create fails but the item actually exists → recovered as CREATED, no duplicate."""
+    """create fails but the item exists AND carries our fingerprint →
+    recovered as CREATED (same fact, earlier run), no duplicate."""
     from asr.adapters.ousheng.mcp_client import OuShengMCPClient
     data = json.loads(make_assessment(tmp_path).read_text())
     logf = tmp_path / "mcp.log"
-    # pre-seed: MD-900 was already created in a previous half-failed run
-    logf.write_text(json.dumps({"method": "tools/call", "params": {
-        "name": "create_work_item", "arguments": {"id": "MD-900"}}}) + "\n")
+    # pre-seed: MD-900 created in a previous half-failed run, pointer attached
+    _seed(logf, "create_work_item", {"id": "MD-900"})
+    _seed(logf, "add_evidence", {"work_id": "MD-900",
+                                 "locator": "modou-assessment://ASM-OLD#sha256:aaa"})
 
     class Flaky(OuShengMCPClient):
         def call_tool(self, name, args):
@@ -206,14 +216,125 @@ def test_execute_half_done_recovery(tmp_path):
     plan = plan_writeback(data, WritebackPolicy(), set(), set())
     led = CorrectionsLedger(tmp_path / "c.jsonl")
     with Flaky(str(tmp_path), cmd=[sys.executable, FAKE, str(logf)]) as c:
-        results = execute_writeback(plan, c, "modou", led, "b",
+        results = execute_writeback(plan, OuShengCorrectionSink(c), led, "b",
                                     WritebackPolicy(), dry_run=False)
     assert results[0].state == "CREATED" and results[0].new_id == "MD-900"
     assert led.entries()[0]["state"] == "OPEN"
-    # evidence pointer still attached post-recovery
     calls = [json.loads(l) for l in logf.read_text().splitlines()]
     assert any(c.get("params", {}).get("name") == "add_evidence"
                and c["params"]["arguments"]["work_id"] == "MD-900" for c in calls)
+
+
+def test_execute_id_collision_is_not_adopted(tmp_path):
+    """An existing MD-900 that carries a DIFFERENT correction's fingerprint is
+    an id collision (e.g. ledger lost, numbering restarted) — never adopted,
+    never re-pointed; recorded PENDING and left for a human."""
+    from asr.adapters.ousheng.mcp_client import OuShengMCPClient
+    data = json.loads(make_assessment(tmp_path).read_text())
+    logf = tmp_path / "mcp.log"
+    _seed(logf, "create_work_item", {"id": "MD-900"})
+    _seed(logf, "add_evidence", {"work_id": "MD-900",
+                                 "locator": "modou-assessment://ASM-OLD#sha256:other"})
+
+    class Flaky(OuShengMCPClient):
+        def call_tool(self, name, args):
+            if name == "create_work_item" and args.get("id") == "MD-900":
+                raise RuntimeError("ErrExists")
+            return super().call_tool(name, args)
+
+    plan = plan_writeback(data, WritebackPolicy(), set(), set())
+    assert [c.fingerprint for c in plan] == ["sha256:aaa", "sha256:ccc"]
+    led = CorrectionsLedger(tmp_path / "c.jsonl")
+    with Flaky(str(tmp_path), cmd=[sys.executable, FAKE, str(logf)]) as c:
+        results = execute_writeback(plan, OuShengCorrectionSink(c), led, "b",
+                                    WritebackPolicy(), dry_run=False)
+    assert results[0].state == "FAILED" and results[0].new_id is None
+    pending = [e for e in led.entries() if e["state"] == "PENDING"]
+    assert len(pending) == 1 and "id collision" in pending[0]["error"]
+    # nothing was re-pointed onto the colliding item
+    calls = [json.loads(l) for l in logf.read_text().splitlines()]
+    adds = [c["params"]["arguments"]["work_id"] for c in calls
+            if c.get("params", {}).get("name") == "add_evidence"]
+    assert adds.count("MD-900") == 1      # only the pre-seeded pointer
+    assert "MD-901" in adds               # the legit correction was created
+
+
+def test_corrections_from_snapshot_and_reconcile(tmp_path):
+    """Board is the authority: open/closed/superseded derive from items with
+    detected_by=modou + pointer evidence; the ledger is folded in."""
+    from asr.adapters.ousheng.snapshot import load_snapshot
+    from tests.board_fixture import _git, build_board
+
+    board = build_board(tmp_path / "b")
+    def corr(iid, fp, status, subject="T-101", code="EVIDENCE_GAP"):
+        return (f"schema_version: 2\nid: {iid}\ntype: bug\ntitle: \"[MODOU] {subject} "
+                f"{code}: x\"\nsystem: data\nstatus: {status}\nrevision: 1\n"
+                f"detected_by: modou\nassignee: data\nevidence:\n  - type: document\n"
+                f"    source: modou\n    locator: {pointer_locator('ASM-1', fp)}\n"
+                f"    result: passed\n")
+    (board / ".ousheng/work/MD-900.yaml").write_text(corr("MD-900", "sha256:aaa", "backlog"))
+    (board / ".ousheng/work/MD-901.yaml").write_text(corr("MD-901", "sha256:bbb", "done"))
+    # same subject+code, newer open item supersedes MD-900
+    (board / ".ousheng/work/MD-905.yaml").write_text(corr("MD-905", "sha256:ccc", "doing"))
+    _git(board, "add", "-A")
+    _git(board, "commit", "-q", "-m", "modou corrections")
+    snap = load_snapshot(board)
+    corr_state = corrections_from_snapshot(snap)
+    assert corr_state["sha256:aaa"]["state"] == "SUPERSEDED"
+    assert corr_state["sha256:bbb"]["state"] == "CLOSED"
+    assert corr_state["sha256:ccc"]["state"] == "OPEN"
+
+    led = CorrectionsLedger(tmp_path / "c.jsonl")
+    transitions = led.reconcile(corr_state, board="synth-board")
+    assert len(transitions) == 3
+    assert led.open_fingerprints() == {"sha256:ccc"}
+    assert led.reconcile(corr_state, board="synth-board") == []   # idempotent
+
+
+def test_cli_writeback_dedups_against_board_not_only_ledger(tmp_path):
+    """A lost ledger must not cause duplicates: the board's own correction
+    items block re-creation of the same fingerprint."""
+    from asr.adapters.ousheng.snapshot import load_snapshot
+    from tests.board_fixture import _git, build_board
+
+    board = build_board(tmp_path / "b")
+    (board / ".ousheng/work/MD-900.yaml").write_text(
+        "schema_version: 2\nid: MD-900\ntype: bug\ntitle: \"[MODOU] T-101 EVIDENCE_GAP: x\"\n"
+        "system: data\nstatus: backlog\nrevision: 1\ndetected_by: modou\nassignee: data\n"
+        f"evidence:\n  - type: document\n    source: modou\n"
+        f"    locator: {pointer_locator('ASM-OLD', 'sha256:aaa')}\n    result: passed\n")
+    _git(board, "add", "-A")
+    _git(board, "commit", "-q", "-m", "existing correction")
+    assert load_snapshot(board).work_items["MD-900"].detected_by == "modou"
+
+    asm = make_assessment(tmp_path)      # first finding fingerprint = sha256:aaa
+    runner = CliRunner()
+    r = runner.invoke(cli, ["board-writeback", "--assessment", str(asm),
+                            "--board", str(board),
+                            "--corrections-ledger", str(tmp_path / "fresh.jsonl")],
+                      catch_exceptions=False)
+    assert r.exit_code == 0
+    assert "Reconciled 1 correction(s)" in r.output
+    assert "sha256:aaa" not in r.output and "plan=1" in r.output   # only ccc remains
+    led = CorrectionsLedger(tmp_path / "fresh.jsonl")
+    assert led.open_fingerprints() == {"sha256:aaa"}
+
+
+def test_assessment_show_resolves_pointer(tmp_path):
+    """T10: the board carries pointers only; the detail is dereferenced from
+    MoDou's archive by fingerprint."""
+    asm = make_assessment(tmp_path)
+    r = CliRunner().invoke(cli, ["assessment-show", "--assessment", str(asm),
+                                 "--fingerprint", "sha256:aaa"],
+                           catch_exceptions=False)
+    assert r.exit_code == 0
+    assert "[EVIDENCE_GAP][high]" in r.output
+    assert "expected: e" in r.output and "recommend: r" in r.output
+    assert "pointer: modou-assessment://ASM-TEST#sha256:aaa" in r.output
+    r2 = CliRunner().invoke(cli, ["assessment-show", "--assessment", str(asm),
+                                  "--fingerprint", "sha256:nope"],
+                            catch_exceptions=False)
+    assert r2.exit_code == 2 and "No matching finding" in r2.output
 
 
 # ── CLI ─────────────────────────────────────────────────────────────────────

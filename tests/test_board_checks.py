@@ -8,6 +8,8 @@ boards; only done-by-self on pure manual_check self-declaration is a fact
 worth surfacing.
 """
 
+import json
+
 from asr.adapters.ousheng.snapshot import load_snapshot
 from asr.assurance.calibration import build_calibration_suite
 from asr.assurance.checks import (
@@ -178,3 +180,94 @@ def test_overdue_doing_enters_t1_pool(tmp_path):
 
 def test_threshold_is_frozen_and_documented():
     assert IMPLAUSIBLY_FAST_DONE_SECONDS == 300.0   # P6 freeze; see checks.py
+
+
+# ── P6b: messy real-board locator prose ──────────────────────────────────────
+def _repo_with_commit(tmp_path):
+    import subprocess
+
+    from tests.board_fixture import _git
+
+    board = build_board(tmp_path / "b")
+    repo = tmp_path / "code"
+    (repo / "docs/acceptance").mkdir(parents=True)
+    (repo / "docs/acceptance/x.md").write_text("# ok\n- verified\n")
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "feat: x")
+    sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short=7", "HEAD"],
+                        capture_output=True, text=True, check=True).stdout.strip()
+    (board / ".ousheng/repos.yaml").write_text(f"data: {repo}\n")   # untracked
+    return board, repo, sha
+
+
+def _item_with_evidence(board, iid, locator, type_="log"):
+    from tests.board_fixture import _git
+
+    (board / f".ousheng/work/{iid}.yaml").write_text(
+        f"schema_version: 2\nid: {iid}\ntype: task\ntitle: t\nsystem: data\n"
+        f"status: done\nrevision: 1\nassignee: data\nacting_role: dev\n"
+        f"accountable_human: pm\nevidence:\n  - type: {type_}\n    source: data\n"
+        f"    locator: {json.dumps(locator, ensure_ascii=False)}\n    result: passed\n")
+    _git(board, "add", "-A")
+    _git(board, "commit", "-q", "-m", iid)
+
+
+def test_path_token_with_sha_suffix_resolves(tmp_path):
+    """'docs/acceptance/x.md@9240d44' — the path token is tried on the repo."""
+    from asr.adapters.ousheng.snapshot import load_snapshot
+    from asr.assurance.dossier import build_item_dossier
+
+    board, repo, sha = _repo_with_commit(tmp_path)
+    _item_with_evidence(board, "T-P1", f"docs/acceptance/x.md@{sha}", "document")
+    snap = load_snapshot(board)
+    d = build_item_dossier(snap, snap.work_items["T-P1"])
+    page = d.pages["evidence/T-P1/1"]
+    assert "resolution: RESOLVED" in page and "verified" in page
+    assert "path extracted from locator" in page and "unpinned" in page
+
+
+def test_commit_token_in_prose_resolves(tmp_path):
+    """'data.git@<sha>..' — the embedded commit is verified; the document
+    body is NOT pretended to be fetched."""
+    from asr.adapters.ousheng.snapshot import load_snapshot
+    from asr.assurance.dossier import build_item_dossier
+
+    board, repo, sha = _repo_with_commit(tmp_path)
+    _item_with_evidence(board, "T-P2", f"data.git@{sha}..7e9a2aa（六 commit）")
+    snap = load_snapshot(board)
+    d = build_item_dossier(snap, snap.work_items["T-P2"])
+    page = d.pages["evidence/T-P2/1"]
+    assert "resolution: RESOLVED" in page
+    assert "commit reference extracted" in page and "not fetched" in page
+    assert d.meta["evidence_resolution"]["via_repo"] == 1
+
+
+def test_pure_prose_stays_honestly_unresolved(tmp_path):
+    """'unittest discover 395 OK' is a self-declared result string — a claim,
+    never evidence MoDou verified."""
+    from asr.adapters.ousheng.snapshot import load_snapshot
+    from asr.assurance.dossier import build_item_dossier
+
+    board, repo, sha = _repo_with_commit(tmp_path)
+    _item_with_evidence(board, "T-P3", "unittest discover 395 OK (2026-09-23 r2)",
+                        "test_result")
+    snap = load_snapshot(board)
+    d = build_item_dossier(snap, snap.work_items["T-P3"])
+    page = d.pages["evidence/T-P3/1"]
+    assert "resolution: UNRESOLVED" in page
+    assert "free-text locator" in page and "self-declared claim" in page
+
+
+def test_timestamp_like_tokens_do_not_resolve(tmp_path):
+    """'reconcile-20261010T184437-b29c48' carries date digits that look
+    hex-ish; they are not commits — must stay UNRESOLVED, never a false hit."""
+    from asr.adapters.ousheng.snapshot import load_snapshot
+    from asr.assurance.dossier import build_item_dossier
+
+    board, repo, sha = _repo_with_commit(tmp_path)
+    _item_with_evidence(board, "T-P4", "reconcile-20261010T184437-b29c48", "test_result")
+    snap = load_snapshot(board)
+    d = build_item_dossier(snap, snap.work_items["T-P4"])
+    page = d.pages["evidence/T-P4/1"]
+    assert "resolution: UNRESOLVED" in page

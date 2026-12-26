@@ -7,6 +7,7 @@ assessment files (default-shadow discipline).
 """
 from __future__ import annotations
 
+import hashlib
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -34,7 +35,12 @@ from asr.assurance.compose import (
     compose_assessment,
     make_fingerprint,
 )
-from asr.assurance.dossier import Dossier, build_design_dossier, build_item_dossier
+from asr.assurance.dossier import (
+    PROTOCOL_VERSION,
+    Dossier,
+    build_design_dossier,
+    build_item_dossier,
+)
 from asr.assurance.grading import grade_board
 from asr.assurance.store import AssessmentStore
 
@@ -283,6 +289,26 @@ async def run_board_assessment(
                                    baseline_refs, gates, reassessment_of=reassess_of)
             if result.parse_notes:
                 a.scope["parse_notes"] = result.parse_notes
+            # Audit trail (design baseline §6.4): what the assessor was shown
+            # (dossier sidecar + hash), what was asked (prompt hash), what it
+            # answered (raw output). The model identity is not observable
+            # through the opencode backend — recorded as null, never guessed.
+            rendered = dossier.render()
+            a.scope["audit"] = {
+                "protocol_version": PROTOCOL_VERSION,
+                "mode": "plumbing" if no_llm else "llm",
+                "prompt_sha256": result.prompt_sha256 or None,
+                "tokens": result.tokens,
+                "model": None,
+                "assessor_raw": result.raw_text,
+                "parse_ok": result.parse_ok,
+                "dossier_sha256": "sha256:" + hashlib.sha256(
+                    rendered.encode()).hexdigest(),
+                "dossier_sidecar": (f"{a.assessment_id}.dossier.md"
+                                    if store else None),
+            }
+            if store:
+                store.save_dossier(a.assessment_id, rendered)
             report.assessments.append(a)
     finally:
         if workdir is None:
@@ -315,7 +341,7 @@ async def run_board_assessment(
                 execution_completed=("yes" if item is not None and item.status == "done"
                                      else "no" if item is not None else None),
                 decision_outcome=a.assurance.get("outcome"),
-                decision_binding=(bound.to_scope() if bound is not None else None),
+                decision_binding=(bound.to_envelope() if bound is not None else None),
                 scope_limits={"tier": a.scope.get("tier"),
                               "sample_rate": report.sample_rate or None,
                               "evidence_resolution": a.scope.get("evidence_resolution")})

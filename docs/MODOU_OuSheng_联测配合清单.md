@@ -24,7 +24,7 @@
 | B4 | ~~cruise 模式驱动 MoDou~~（**降级**） | `cruise-loop.sh` 对非零退出仅记日志、继续下一轮——cruise 不按 0/1/2 分支重试。MoDou 契约不变，cruise 侧无需专门处理；last-run.json 仍为非阻塞信号 | ✅ 契约已全量验证（S12） |
 | B5 | work-item 描述 → spec YAML 投影 | OuSheng WorkItem 无结构化验收字段（验收标准写在 `description` 自由文本，`workitem.go:73-76`）；最小投影 `goal` + `acceptance_criteria[]` 维持 | ✅ 投影器就绪 |
 | B6 | PM 抽检节奏（precision 账本） | **注意分代**：3.4.0 起账本只认 `content-v1` 指纹方案的标记，Draft 1 期间的 21 条旧标记已自动失效——需按新指纹重标满 n≥20 才能过 precision 门（≥0.8） | ✅ board-mark 就绪（自动盖方案戳） |
-| B7 | 纠偏项生命周期对账 | MoDou 创建的纠偏项一律进 backlog（MD-9xx 编号，`id` 由调用方给定——请确认该编号段不与 Fleet 冲突）；分诊、转正式任务、关闭后 `modou-assessment://` 指针证据的可见性仍需确认 | ✅ 写回幂等/at-most-once 已验证（S8） |
+| B7 | 纠偏项生命周期对账 | MoDou 创建的纠偏项一律进 backlog（MD-9xx 编号，`id` 由调用方给定——请确认该编号段不与 Fleet 冲突）。**板上只放指针不放 LLM 自由文本（T10）**：详情用 `asr assessment-show --assessment <ASM>.json> --fingerprint <fp>` 解析；纠偏项状态（OPEN/CLOSED/SUPERSEDED）由 MoDou 从板面派生（`detected_by: modou` + 指针证据），PM 关闭即自动 CLOSED | ✅ 写回幂等/at-most-once/碰撞不认领/板权威对账已验证（S8） |
 | B8 | board-watch 常驻部署 | 可常驻主机/容器、fetch 凭据、告警接点不变；建议先 `--once` cron 模式联调 | ✅ cycle 隔离/趋势就绪（S9） |
 
 ## C. 已发现的契约层差异（需双方确认）
