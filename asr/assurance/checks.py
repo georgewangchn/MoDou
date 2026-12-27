@@ -127,3 +127,42 @@ def render_signals_page(signals: list[CheckSignal]) -> str | None:
         lines.append(f"## signal {i}")
         lines.extend(s.to_lines())
     return "\n".join(lines) + "\n"
+
+
+# ── Board-structure facts (no activity log needed) ───────────────────────────
+def dependency_signals(item: WorkItem, snapshot) -> list[CheckSignal]:
+    """T06: a done item resting on a dependency that never finished (or does
+    not exist) — a structural fact readable straight off the board."""
+    if item.status != "done" or not item.depends_on:
+        return []
+    unfinished = []
+    for dep in item.depends_on:
+        d = snapshot.work_items.get(dep)
+        if d is None:
+            unfinished.append(f"{dep}(missing)")
+        elif d.status != "done":
+            unfinished.append(f"{dep}({d.status})")
+    if not unfinished:
+        return []
+    return [CheckSignal(
+        code="DEPENDENCY_VIOLATION",
+        summary=(f"{item.id} is done but depends on unfinished work: "
+                 f"{', '.join(unfinished)}"),
+        evidence_refs=[f"tasks/{item.id}"] +
+                      [f"tasks/{dep}" for dep in item.depends_on
+                       if dep in snapshot.work_items])]
+
+
+def deadline_signals(item: WorkItem, today: str | None = None) -> list[CheckSignal]:
+    """T07: an item past its own due_on and not done/cancelled."""
+    if not item.due_on or item.status in ("done", "cancelled"):
+        return []
+    from datetime import UTC, datetime
+    t = today or datetime.now(UTC).date().isoformat()
+    if t <= item.due_on:
+        return []
+    return [CheckSignal(
+        code="DEADLINE_BREACH",
+        summary=(f"{item.id} is {item.status} past its due_on {item.due_on} "
+                 f"(as of {t})"),
+        evidence_refs=[f"tasks/{item.id}"])]

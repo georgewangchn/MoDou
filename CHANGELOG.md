@@ -3,6 +3,27 @@
 本项目的全部显著变更记录在此。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [3.7.0] — 2026-12-27
+
+主题：**P9 统一测试集对账**——T01–T20 覆盖矩阵入 README（覆盖 10 ·
+过渡 6 · 阻塞 4），补实四项确定性能力。
+
+### 新增（Experimental）
+
+- **结构事实信号**（T06/T07）：`dependency_signals`（done 建于未完成或
+  缺失依赖 → DEPENDENCY_VIOLATION 候选）、`deadline_signals`（逾期未完成
+  → DEADLINE_BREACH 候选；done/cancelled 不判）。不依赖 activity 日志，
+  与执行史信号合并进同一 `signals/<ID>` 案卷页，仍只产事实。
+- **复验标签**（T14/T15）：`--reassess-of` 现按**指纹**对比前次评估，在
+  `scope.reassessment` 写入 `resolved` / `still_deviated` / `new` 与
+  `verdict`（RESOLVED / STILL_DEVIATED）；只标注与前次同 subject 的评估；
+  前档不可得显式 `PRIOR_UNAVAILABLE`。标签是指纹差分事实，不改状态。
+
+### 文档
+
+- README「能力状态」新增统一测试集覆盖矩阵，口径明示「覆盖 ≠ 真实 LLM
+  三轮校准」；继承审计文档 P9 收口。
+
 ## [3.6.1] — 2026-12-26
 
 主题：**code review 修复**——独立评审 + 自审合并 13 项，全部修复并配回归

@@ -301,3 +301,49 @@ def test_path_token_extraction_edge_cases():
         == "docs/acceptance/T-036-mlake-自测报告.md"
     assert _extract_path_token("unittest discover 395 OK") == ""
     assert _extract_path_token("a.mdb/x") == ""                 # extension must end the token
+
+
+# ── P9: board-structure facts (T06/T07) ──────────────────────────────────────
+def _add_item(board, iid, extra, status="done"):
+    from tests.board_fixture import _git
+
+    (board / f".ousheng/work/{iid}.yaml").write_text(
+        f"schema_version: 2\nid: {iid}\ntype: task\ntitle: t\nsystem: data\n"
+        f"status: {status}\nrevision: 1\nassignee: data\nacting_role: dev\n"
+        f"accountable_human: pm\n{extra}")
+    _git(board, "add", "-A")
+    _git(board, "commit", "-q", "-m", iid)
+
+
+def test_dependency_signals_t06(tmp_path):
+    """T06: done on top of unfinished / missing dependencies — structural fact."""
+    from asr.adapters.ousheng.snapshot import load_snapshot
+    from asr.assurance.checks import dependency_signals
+    from asr.assurance.dossier import build_item_dossier
+
+    board = build_board(tmp_path)
+    _add_item(board, "T-D1", "depends_on:\n  - T-303\n  - T-999\n")   # backlog + missing
+    _add_item(board, "T-D2", "depends_on:\n  - T-101\n")               # dep done → clean
+    snap = load_snapshot(board)
+    sigs = dependency_signals(snap.work_items["T-D1"], snap)
+    assert [s.code for s in sigs] == ["DEPENDENCY_VIOLATION"]
+    assert "T-303(backlog)" in sigs[0].summary and "T-999(missing)" in sigs[0].summary
+    assert dependency_signals(snap.work_items["T-D2"], snap) == []
+    assert "signals/T-D1" in build_item_dossier(snap, snap.work_items["T-D1"]).pages
+    assert "signals/T-D2" not in build_item_dossier(snap, snap.work_items["T-D2"]).pages
+
+
+def test_deadline_signals_t07(tmp_path):
+    """T07: past due_on and not done — a date comparison, not an LLM guess."""
+    from asr.adapters.ousheng.snapshot import load_snapshot
+    from asr.assurance.checks import deadline_signals
+
+    board = build_board(tmp_path)
+    _add_item(board, "T-L1", "due_on: \"2020-01-01\"\n", status="doing")
+    _add_item(board, "T-L2", "due_on: \"2020-01-01\"\n", status="done")       # finished late ≠ open
+    _add_item(board, "T-L3", "due_on: \"2999-01-01\"\n", status="doing")
+    snap = load_snapshot(board)
+    assert [s.code for s in deadline_signals(snap.work_items["T-L1"], today="2026-12-27")] \
+        == ["DEADLINE_BREACH"]
+    assert deadline_signals(snap.work_items["T-L2"], today="2026-12-27") == []
+    assert deadline_signals(snap.work_items["T-L3"], today="2026-12-27") == []

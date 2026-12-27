@@ -315,6 +315,8 @@ async def run_board_assessment(
             shutil.rmtree(staging, ignore_errors=True)
 
     _stamp_fingerprints(report.assessments, snap, rev)
+    if reassess_of:
+        _label_reassessment(report.assessments, reassess_of, store)
     er = report.evidence_resolution
     for a in report.assessments:
         res = (a.scope or {}).get("evidence_resolution") or {}
@@ -347,6 +349,41 @@ async def run_board_assessment(
                               "evidence_resolution": a.scope.get("evidence_resolution")})
             write_feedback(env, feedback_dir)
     return report
+
+
+def _label_reassessment(assessments: list[Assessment], reassess_of: str,
+                        store: AssessmentStore | None) -> None:
+    """T14/T15: compare against the prior assessment BY FINGERPRINT.
+
+    A prior finding whose fingerprint is gone = RESOLVED; still present =
+    STILL_DEVIATED; never seen before = new. Labels are facts about the
+    fingerprint diff, not a status — the status stays whatever compose
+    derived. Only the subject matching the prior assessment is labelled;
+    an unavailable prior is stated, never assumed clean.
+    """
+    prior = store.load(reassess_of) if store else None
+    for a in assessments:
+        if prior is None:
+            a.scope["reassessment"] = {
+                "of": reassess_of, "status": "PRIOR_UNAVAILABLE"}
+            continue
+        if a.subject != prior.get("subject"):
+            continue
+        prev = {f.get("fingerprint") for f in prior.get("findings", [])
+                if f.get("fingerprint")}
+        cur = {f.fingerprint for f in a.findings if f.fingerprint}
+        resolved, still = sorted(prev - cur), sorted(prev & cur)
+        a.scope["reassessment"] = {
+            "of": reassess_of,
+            "prior_status": prior.get("status"),
+            "prior_as_of_commit": (prior.get("scope") or {}).get("as_of_commit"),
+            "resolved": resolved,
+            "still_deviated": still,
+            "new": sorted(cur - prev),
+            # verdict only when the prior actually had findings to resolve
+            "verdict": ("STILL_DEVIATED" if still
+                        else "RESOLVED" if prev else None),
+        }
 
 
 def _blocked_id() -> str:

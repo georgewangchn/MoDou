@@ -230,15 +230,23 @@ def _history_pages(snapshot: BoardSnapshot, item: WorkItem,
                    pages: dict[str, str]) -> None:
     """Deterministic execution-history + signals pages (facts, never verdicts).
 
-    Only rendered when the board carries an activity log — absence is
-    itself recorded on the context page, not silently skipped."""
-    if not snapshot.activity:
-        return
-    from asr.assurance.checks import item_history_signals, render_signals_page
-    from asr.assurance.history import derive_item_history
-    history = derive_item_history(snapshot.activity, item)
-    pages[f"history/{item.id}"] = history.to_page()
-    page = render_signals_page(item_history_signals(item, history))
+    The history page needs an activity log (absence is recorded on the
+    context page, not silently skipped); structural signals (unfinished
+    dependencies, overdue items) are readable off the board alone."""
+    from asr.assurance.checks import (
+        deadline_signals,
+        dependency_signals,
+        item_history_signals,
+        render_signals_page,
+    )
+
+    signals = dependency_signals(item, snapshot) + deadline_signals(item)
+    if snapshot.activity:
+        from asr.assurance.history import derive_item_history
+        history = derive_item_history(snapshot.activity, item)
+        pages[f"history/{item.id}"] = history.to_page()
+        signals += item_history_signals(item, history)
+    page = render_signals_page(signals)
     if page:
         pages[f"signals/{item.id}"] = page
 

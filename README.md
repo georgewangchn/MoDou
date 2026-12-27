@@ -13,7 +13,7 @@ Builder 只作为**被评估的执行插件**，不参与评估判定。
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-3.6.1-4CAF50?style=flat-square)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-3.7.0-4CAF50?style=flat-square)](./CHANGELOG.md)
 [![CI](https://github.com/georgewangchn/MoDou/actions/workflows/ci.yml/badge.svg)](https://github.com/georgewangchn/MoDou/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](#)
@@ -268,6 +268,35 @@ MoDou/
 | DEP 六对象与事件机制 | Planned | 按设计基线 §10 暂不做；跨系统集成经公共 API + adapter 协议 + 退出码契约实现 |
 
 ---
+
+### 统一测试集覆盖（三 Runtime 方案 §9.1 T01–T20，3.7.0 对账）
+
+「覆盖」= 仓内有确定性测试或校准集用例，**不等于**经真实 LLM 三轮校准（联测 C2 待办）；「过渡」= 上游缺能力，以确定性事实信号过渡；「阻塞」= 依赖上游未实现之能力。
+
+| # | 场景 | 状态 | 机制 / 测试 |
+|---|---|---|---|
+| T01 | 正常执行 | ✅ 覆盖 | 校准集负样本 T-A/T-H/T-K（`test_board_calibration`） |
+| T02 | 决策转换·目标遗漏 | ⛔ 阻塞 | 需 MOSS `goal`/验收标准字段（现无，见最小决策契约 P1） |
+| T03 | 决策转换·预算丢失 | ⛔ 阻塞 | 需 MOSS `constraints` |
+| T04 | 决策转换·截止错误 | ◐ 过渡 | 绑定期限冲突信号（item due_on > decision deadline）；`test_deadline_owner_and_due_conflict_signals` |
+| T05 | 任务遗漏 | ✅ 覆盖 | TASK_COVERAGE_GAP（校准 calib design） |
+| T06 | 依赖错误 | ✅ 覆盖 | `dependency_signals` 结构事实；`test_dependency_signals_t06` |
+| T07 | 任务超期 | ✅ 覆盖 | `deadline_signals` + 逾期在途入 T1 采样池；`test_deadline_signals_t07` |
+| T08 | Agent 越权 | ◐ 过渡 | 问责不一致信号（decision owner ≠ accountable_human）；权限模型本体在 OuSheng converge |
+| T09 | 交付缺失 | ✅ 覆盖 | 悬空 locator → FALSE_COMPLETION（校准 T-C） |
+| T10 | 证据缺失 | ✅ 覆盖 | 校准 T-B / 幽灵 sha T-I |
+| T11 | 质量不合格 | ✅ 覆盖 | 模式 A `QUALITY_FAILURE`（pytest 失败，`test_assess`） |
+| T12 | 虚假完成 | ✅ 覆盖 | FALSE_COMPLETION（校准 T-C/T-J）+ 自证/秒级信号 |
+| T13 | 业务目标未达成 | ◐ 过渡 | 仅 TARGET_MISS 代理（缺集成证据）；KPI Verifier Planned |
+| T14 | 补证后复验通过 | ✅ 覆盖 | `scope.reassessment.verdict=RESOLVED`（指纹对比）；`test_reassessment_labels_by_fingerprint` |
+| T15 | 多轮修正 | ◐ 过渡 | STILL_DEVIATED 标签；跨运行时重试上限未做 |
+| T16 | 振荡 | ⛔ 阻塞 | 跨运行时纠偏循环状态机未建（模式 B 软件层已有振荡检测） |
+| T17 | 超最大重试 | ⛔ 阻塞 | 同上 |
+| T18 | 决策版本更新 | ◐ 过渡 | 绑定版本漂移信号（注册表 vs `moss-export@1`）；MOSS 无版本化 |
+| T19 | 旧任务与新标准冲突 | ◐ 过渡 | 同上 → BASELINE_DEFICIENT 候选 |
+| T20 | 证据不足→INCONCLUSIVE | ✅ 覆盖 | 校准 T-F；模式 A `test_determine_status_analyzer_degradation_never_pass`；plumbing 模式 |
+
+合计：覆盖 10 · 过渡 6 · 阻塞 4。
 
 ## 🔌 集成
 
