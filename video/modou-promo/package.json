@@ -1,0 +1,16 @@
+{
+  "name": "modou-promo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MoDou 墨斗 · Assurance Runtime — 3 分半技术演示动画",
+  "scripts": {
+    "start": "python3 tools/server.py 8788",
+    "render": "node tools/render.js",
+    "build": "bash tools/build.sh",
+    "sweep": "node tools/sweep.js"
+  },
+  "dependencies": {
+    "playwright-core": "^1.54.0"
+  }
+}

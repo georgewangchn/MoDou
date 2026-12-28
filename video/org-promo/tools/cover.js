@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+import path from 'node:path';
+const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const W = Number(process.env.CW || 1080), H = Number(process.env.CH || 460);
+const OUT = process.env.OUT || 'cover/MOSS_x_OuSheng_x_MoDou_cover.png';
+const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-sandbox', '--disable-gpu', '--force-color-profile=srgb', '--hide-scrollbars'] });
+const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+await page.goto('file://' + path.resolve('cover/bili.html'), { waitUntil: 'networkidle' });
+await page.evaluate(() => document.fonts.ready);
+await page.waitForTimeout(300);
+await page.screenshot({ path: OUT, type: 'png' });
+await browser.close();
+console.log('wrote', OUT);

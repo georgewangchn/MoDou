@@ -99,3 +99,5 @@ Supervise-Agent*.docx
 .modou/
 # 演示视频项目：依赖与渲染产物不入库（源文件是否入库另行决定）
 video/**/node_modules/
+video/**/frames/
+video/**/*.wav

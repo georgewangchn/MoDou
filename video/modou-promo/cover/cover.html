@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  :root {
+    --bg: #0E1116; --teal: #2DD4BF; --violet: #A78BFA;
+    --neutral: #94A3B8; --ink: #E6EDF3;
+    --mono: "DejaVu Sans Mono", "SF Mono", Menlo, monospace;
+    --sans: "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", sans-serif;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; font-family: var(--sans); }
+  .stage {
+    position: relative; width: 1920px; height: 1080px;
+    background: radial-gradient(1300px 760px at 50% 36%, #16202c 0%, #0E1116 48%, #080a0e 100%);
+    color: var(--ink);
+  }
+  .grid {
+    position: absolute; inset: -10%;
+    background-image:
+      linear-gradient(rgba(148,163,184,0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148,163,184,0.05) 1px, transparent 1px);
+    background-size: 64px 64px;
+    -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 44%, #000 18%, transparent 80%);
+    mask-image: radial-gradient(ellipse 62% 58% at 50% 44%, #000 18%, transparent 80%);
+  }
+  .glow { position: absolute; inset: 0; background: radial-gradient(720px 430px at 50% 40%, rgba(45,212,191,.07), transparent 70%); }
+  .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, transparent 44%, rgba(0,0,0,.6) 100%); }
+
+  .brand { position: absolute; top: 54px; right: 64px; font-size: 20px; letter-spacing: .18em; color: #94A3B8; opacity: .6; font-weight: 700; }
+  .brand b { color: var(--teal); opacity: .95; }
+  .meta { position: absolute; top: 54px; left: 64px; font-family: var(--mono); font-size: 17px; color: #64748b; letter-spacing: .1em; }
+
+  .hero { position: absolute; left: 0; right: 0; top: 208px; text-align: center; }
+  .title { font-size: 108px; font-weight: 800; letter-spacing: .2em; color: #E6EDF3; }
+  .title .zh { color: var(--teal); }
+  .subtitle { margin-top: 26px; font-size: 30px; letter-spacing: .42em; color: #94A3B8; }
+  .tags { margin-top: 22px; display: flex; justify-content: center; gap: 16px; }
+  .tag {
+    font-family: var(--mono); font-size: 19px; color: #cbd5e1;
+    border: 1px solid rgba(148,163,184,.35); border-radius: 8px; padding: 7px 18px;
+    background: rgba(148,163,184,.06); letter-spacing: .04em;
+  }
+  .tag.t { border-color: rgba(45,212,191,.5); color: #d1fae5; background: rgba(45,212,191,.08); }
+  .tag.v { border-color: rgba(167,139,250,.5); color: #ddd6fe; background: rgba(167,139,250,.08); }
+
+  .inkline { position: absolute; left: 0; right: 0; top: 558px; height: 4px; }
+  .inkline i {
+    position: absolute; top: 0; left: 120px; width: 1680px; height: 4px; border-radius: 2px;
+    background: linear-gradient(90deg, rgba(45,212,191,.25), var(--teal) 18%, #7ef0e2 50%, var(--teal) 82%, rgba(45,212,191,.25));
+    box-shadow: 0 0 26px rgba(45,212,191,.55);
+  }
+  .reel { position: absolute; top: 492px; left: 56px; width: 130px; height: 130px; }
+
+  .abstract {
+    position: absolute; left: 300px; right: 300px; top: 668px;
+    border: 1px solid rgba(148,163,184,.28);
+    background: rgba(13,19,26,.82);
+    border-radius: 16px;
+    padding: 34px 46px;
+  }
+  .abstract .label { font-size: 18px; letter-spacing: .34em; color: var(--teal); margin-bottom: 18px; }
+  .abstract .text { font-size: 27px; line-height: 1.78; color: #d7e0e8; letter-spacing: .03em; text-align: center; }
+  .abstract .text b.hl { color: var(--teal); font-weight: 700; }
+  .abstract .text b.vio { color: var(--violet); font-weight: 700; }
+  .abstract .text b.warn { color: #f87171; font-weight: 700; }
+  .states { margin-top: 20px; display: flex; justify-content: center; gap: 14px; font-family: var(--mono); font-size: 18px; }
+  .states span { border-radius: 7px; padding: 4px 14px; border: 1px solid; }
+  .s-pass { color: #34D399; border-color: rgba(52,211,153,.55); }
+  .s-dev { color: #A78BFA; border-color: rgba(167,139,250,.55); }
+  .s-inc { color: #EAC54F; border-color: rgba(234,197,79,.55); }
+  .s-blk { color: #f87171; border-color: rgba(239,68,68,.55); }
+
+  .footer {
+    position: absolute; left: 0; right: 0; top: 986px; text-align: center;
+    font-family: var(--mono); font-size: 20px; color: #64748b; letter-spacing: .06em;
+  }
+  .footer b { color: #94A3B8; font-weight: 400; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="grid"></div>
+  <div class="glow"></div>
+  <div class="vignette"></div>
+
+  <div class="meta">ASSURANCE RUNTIME · 技术演示 · 03:23</div>
+  <div class="brand">MoDou <b>墨斗</b></div>
+
+  <div class="hero">
+    <div class="title">MoDou <span class="zh">墨斗</span></div>
+    <div class="subtitle">独 立 验 收 运 行 时</div>
+    <div class="tags">
+      <span class="tag t">🧪 Tester 确定性验证</span>
+      <span class="tag v">🔍 Analyzer 偏差分析</span>
+      <span class="tag">📋 证据登记验收结论</span>
+    </div>
+  </div>
+
+  <svg class="reel" viewBox="0 0 130 130">
+    <circle cx="65" cy="65" r="52" fill="rgba(13,19,26,.92)" stroke="rgba(148,163,184,.4)" stroke-width="3"/>
+    <circle cx="65" cy="65" r="17" fill="rgba(45,212,191,.15)" stroke="rgba(45,212,191,.7)" stroke-width="3"/>
+    <circle cx="65" cy="65" r="5" fill="#2DD4BF"/>
+    <line x1="65" y1="13" x2="65" y2="117" stroke="rgba(148,163,184,.25)" stroke-width="2"/>
+    <line x1="13" y1="65" x2="117" y2="65" stroke="rgba(148,163,184,.25)" stroke-width="2"/>
+    <path d="M65 65 L123 96" stroke="#2DD4BF" stroke-width="4" stroke-linecap="round"/>
+  </svg>
+  <div class="inkline"><i></i></div>
+
+  <div class="abstract">
+    <div class="label">摘 要 · ABSTRACT</div>
+    <div class="text">
+      被评估方<b class="warn">不能自证合格</b>。MoDou 把评估从生成闭环中独立出来：<br>
+      <b class="hl">Tester</b> 只读运行测试，给出地面真值；<b class="vio">Analyzer</b> 产出语义偏差发现与建议；<br>
+      按验收证据登记结论， Builder 不参与任何评估判定。
+    </div>
+    <div class="states">
+      <span class="s-pass">PASS · exit 0</span>
+      <span class="s-dev">DEVIATION · 1</span>
+      <span class="s-inc">INCONCLUSIVE · 1</span>
+      <span class="s-blk">BLOCKED · 2</span>
+    </div>
+  </div>
+
+  <div class="footer">github.com/<b>georgewangchn/MoDou</b> · asr assess --project my_project · MIT</div>
+</div>
+</body>
+</html>

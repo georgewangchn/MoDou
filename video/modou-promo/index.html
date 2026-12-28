@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MoDou 墨斗 · Assurance Runtime · 技术演示动画</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <div class="bg-grid"></div>
+    <div class="bg-glow"></div>
+    <div class="bg-vignette"></div>
+    <div id="scenes"></div>
+
+    <div id="hud">
+      <div class="hud-left">
+        <div class="hud-act" id="hudAct">幕一 · 为什么</div>
+        <div class="hud-title"><span class="hud-num" id="hudNum">01</span><span id="hudName">一根墨线</span></div>
+      </div>
+      <div class="hud-right">
+        <span class="hud-brand">MoDou <span class="hud-brand-glyph">墨斗</span></span>
+      </div>
+    </div>
+
+    <div id="captions"><div class="cap-inner" id="capInner"></div></div>
+
+    <div id="veil"></div>
+    <div id="flash"></div>
+  </div>
+</div>
+
+<div id="controls">
+  <button id="btnPlay" title="播放 / 暂停">暂停</button>
+  <button id="btnRestart" title="从头重播">重播</button>
+  <button id="btnSound" title="开启 / 关闭中文旁白">开启旁白</button>
+  <div id="scrubWrap"><div id="scrubTrack"><div id="scrubFill"></div><div id="scrubKnob"></div></div></div>
+  <div id="timeLabel" class="mono">0:00 / 3:23</div>
+  <div id="chapLabel">镜 01 · 一根墨线</div>
+</div>
+
+<audio id="narration" src="audio/narration.mp3" preload="none"></audio>
+
+<div id="loader"><div class="loader-inner"><div class="loader-mark">MoDou <span>墨斗</span></div><div class="loader-sub">正在装载 · Assurance Runtime</div></div></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
