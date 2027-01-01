@@ -16,6 +16,14 @@
 
 ### 修复
 
+- **`AUTHORIZATION_GAP` 按记录链判定，且不再依赖决策有无截止日**（U3 角色分离，真实板 dry-run
+  首份证据）。此前是 `decision.owner != item.accountable_human` 的严格不等——决策发起人与任务
+  问责人在真实组织里常合法地不是同一人（高管决策、design owner 领任务），最常见的委派形态
+  会被每条 item 都标成缺口。现在记录链 = {决策 owner} ∪ {绑定到该决策的 design 的 owner}，
+  design owner 是决策的登记受托人；问责人只在链外才触发，摘要列出记录链。顺带修一个顺序耦合：
+  问责检查此前挂在 `if not d.deadline: return` 之下，决策没有截止日时根本不算。
+  锁 `test_design_owner_counts_as_recorded_accountability_chain` /
+  `test_pipeline_item_signal_honours_design_owner`。
 - `DecisionRecord.to_page()` 把**实际存在**的 `deadline` / `owner` 列进 `missing_fields`——
   `known` 只从四个契约字段算，而 missing 的全集含这两个字段。案卷对评佃员说「基准缺期限」而
   实际有，会诱发错误的 `BASELINE_DEFICIENT`。真实板 dry-run 暴露；`missing_fields` 现在只报

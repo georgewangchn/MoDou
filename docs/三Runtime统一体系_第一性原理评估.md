@@ -245,6 +245,23 @@ Act：文档回写（本节）；下一轮 Plan 见 §9。
 | 4 | 可点击过滤 | `6fbb0a8` `cb1229a` | — |
 | 5 | 真实 LLM 验证 + P0 修复 | `6d762d4` `463044e` `3e3ebfc` | — |
 | 6 | 真实板回环 + 两处修复 | `fd750f0` `6f79f31` | `to_page` 修复、`scripts/loop_dryrun.sh`、本文 |
+| 7 | U3 角色分离 | — | `binding_signals` 记录链 + 去耦合 |
+
+---
+
+## 15. PDCA 第 7 轮 · U3 角色分离（自动轮次）
+
+**P · 判断**：真实板跑出的唯一结构性信号。`AUTHORIZATION_GAP` 要检的是「决策的验收基准正被一个**决策问责链里没记录的人**执行」。记录的链 = {决策 owner} ∪ {绑定到该决策的 design 的 owner}——design owner 是决策的登记受托人。现状是严格不等 `decision.owner != item.accountable_human`，把最常见的委派形态（高管决策、design owner 领任务）全标成缺口。
+
+**反事实**：不修，信号在最正常的组织形态下全是噪音，PM 很快学会无视它——一个被无视的信号比没有更坏，因为它占着评佃员的注意力预算。
+
+**D**：`binding_signals` 加 `design_owners`，问责人 ∉ 记录链才触发，摘要列出记录链；pipeline 新增 `_recorded_design_owners`（subject 是 design 取其 owner；是 item 则取把列入 `related_items` 的 design 的 owner）。
+
+**写测试时顺手抓到第二个缺陷**：`binding_signals` 在 `if d is None or not d.deadline: return sig` 处提前返回——**问责检查被挂在截止日检查之下**，决策没有截止日时根本不算。问责与期限无关，顺序耦合。重构后各检查独立。另：pipeline 级测试第一次失败是我改了 design.md 却没提交——MoDou 快照走 `git show <rev>:`，读的是 git 不是工作树；这恰好是「只读影子」设计的正确表现。
+
+**C**：单元三态（无 design owner → 缺口保留且正确 / design owner 为问责人 → 无缺口 / 链外 → 缺口且摘要列出链）+ pipeline 端到端（fixture 改 design owner 并提交 → 缺口消失）。MoDou 460 passed，ruff / mypy 绿。真实 harness 复跑：场景里 lisi ∉ {zhangsan, pm} → 缺口**保留**——这次是正确的，lisi 确实在记录链外；摘要现在写「recorded chain is pm, zhangsan」，评佃员一眼看出谁被排除。
+
+**A**：CHANGELOG；本文回写。§7 的 U3 由「延后」转为「已落地的最小形态」——解法是区分角色而非统一词汇表，与 §14 的推断一致。
 
 ---
 
