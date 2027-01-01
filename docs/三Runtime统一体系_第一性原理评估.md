@@ -123,7 +123,7 @@
 |---|---|---|
 | ① 打破岗位边界 / 任务中心 | OuSheng 任务中心 ✓；MOSS 岗位=问责锚 ✓；一人多功能延后（带判据） | 不变 |
 | ② 沉淀隐性知识 | 三仓各自沉淀 ✓；**跨运行时学习无处沉淀**（MoDou 对「这个组织怎么决策」的发现到不了 MOSS） | **U1 补上**：MoDou 的决策层 finding 落回决策本身 |
-| ③ 流程闭环 | 可衡量 ✓（MoDou）；**Looping ✗** | **U1 补上**：决策 → 执行 → 验收 → 反馈 → 决策 可见 |
+| ③ 流程闭环 | 可衡量 ✓（MoDou 层）；**Looping ✗**；决策层无可度量 | **U1 补上** Looping；**M7 `feedback-status`** 补上决策层可衡量（已评估 / 结论分布 / DONE 未经独立评估）；**跨仓 E2E** 验证回环以三方真实代码跑通 |
 
 ---
 
@@ -143,7 +143,6 @@
 |---|---|---|
 | U2 (a)/(b) OuSheng schema 加 `decision_ref` | 桥已在 MoDou 注册表；改 schema 代价是全舰队迁移 | 第二个 Assurance Runtime 需从板上读锚 |
 | U3 问责词汇统一 | 名字对账已是 80% 解；统一引入单向依赖 | 第二个组织上绳且出现同名歧义 |
-| U5 后续：决策层「验收分布」度量 | 反馈尚未积累 | 反馈目录 ≥10 封 |
 | MOSS 岗位本体随 Builder/Seller 收敛调整 | 当前企业仍有这些岗位 | 客户组织真实收敛 |
 
 ---
@@ -156,5 +155,30 @@
 | MOSS | `cf0a2c8` `adfdac4` `08a89de` | **M7：`moss feedback-import`——回环的最后一环（U1 / U5）** |
 | MoDou | `f33500a` | 跨仓契约锁：adapter 消费 MOSS 真实导出 |
 | MoDou | 本文 + 联测清单 E1/E6/E7 | 范围明示（U7）、桥的推演记录（U2）、契约状态更新 |
+
+**PDCA 第 1 轮（回环验证与可观测）**
+
+| 仓 | 提交 | 内容 |
+|---|---|---|
+| MoDou | `c05401b` | **跨仓 E2E** `tests/test_loop_e2e.py`：MOSS 真实钩子推 v2 → 真实导出 → MoDou 真实 `load_export` / `build_feedback` / `write_feedback` → MOSS 真实 `import_feedback`。零 E2E 覆盖的回环等于未闭合；缺 MOSS 则跳过 |
+| MOSS | `cecf7a1` | **M7 `feedback-status`**：`acceptance_summary` 从 `source=modou` Update 派生验收分布，含「DONE 但未经独立评估」；`moss show` 加「MoDou 验收」行。原判据「反馈 ≥10 封」是对生产有用性的，E2E 能确定性产反馈，构建与验证提前 |
+
+Check：MOSS 186 passed + 覆盖率 57.71%；MoDou 457 passed；各仅 1 预存环境失败。
+Act：文档回写（本节）；下一轮 Plan 见 §9。
+
+---
+
+## 9. 下一轮 Plan（PDCA 第 2 轮）
+
+**判断**：回环已闭合且可观测，但**流经它的东西是空的**——决策的 goal / 验收标准 / 约束目前只能靠人手工录入（`moss amend` / `review approve --set`）。MOSS 的 LLM 抽取提示词不索取这些字段（M6 P2 未做）。
+
+**反事实**：不做 P2 → 每条决策都要人工补基准 → 采用摩擦 → 回环跑在空基准上 → MoDou 对每条决策都报 BASELINE_DEFICIENT → 信号退化为噪音，「可衡量」失去分母。做 P2 → LLM 从纪要里**提议**目标 / 验收 / 约束 → 人在确认环采纳或改 → 基准自然存在，回环有东西可流。
+
+**Plan**：
+- **D**：`prompts.py` OUTPUT FORMAT 与 `agent_extractor.py` 内联 schema 在 `decisions[]` / `assignments[]` 加四个可空键（`goal` / `acceptance_criteria` / `evidence_requirements` / `constraints`）；规则沿用「只在明示时抽取、不推断、不猜」；确认卡（`inbox.html`）展示这些字段供人改。引擎侧读取已在 M6 Commit B 落地（`_ingest_in` 读可选键）。
+- **C**：`moss eval tests/corpus` 跑通——**须先核 `eval.py` 只按金标键计分**（M6 R3：30 份语料无新字段，若按预测键计分会误报）；人工抽检 5 份纪要看抽取质量。
+- **A**：据 eval 结果决定是否调提示词措辞；CHANGELOG 记录；本文件回写第 2 轮。
+
+**不在本轮**：U2（判据未到）；真实板 E2E（需 opencode + 校准达标，本机无 LLM）。
 
 全部门禁：MOSS ruff / mypy / 架构守卫 / pytest 覆盖率 57%；MoDou ruff / mypy / pytest。
