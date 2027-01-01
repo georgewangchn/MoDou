@@ -231,9 +231,9 @@ Act：文档回写（本节）；下一轮 Plan 见 §9。
 
 **维护者清单**（本机无 LLM，无法代做）：
 
-1. **抽取质量**：在有 LLM 的环境 `moss eval tests/corpus`，人工抽检 5 份纪要——目标 / 验收 / 约束是否「只在明示时」抽取。不达标 → 回调 `prompts.py` 规则 11 与示例措辞。
-2. **真实回环**：对一个真实板，`moss export-decisions --out X` → `asr board-assess --moss-export X` → `asr ... --feedback-dir D` → `moss feedback-import D` → `moss feedback-status`，把输出归档进本文件。
-3. **据结果重估 §7**：回环真跑通 → 延后项的判据是否已到（尤其 U3 问责词汇、U2 决策→任务边）；抽取不达标 → 先修输入再谈其它。
+1. ✅ **抽取质量**——第 5 轮已完成（§13）：契约字段「只在明示时抽取」通过；顺带暴露并修复一个预存 P0 缺陷。
+2. **真实回环**：对一个真实板，`moss export-decisions --out X` → `asr board-assess --moss-export X` → `asr ... --feedback-dir D` → `moss feedback-import D` → `moss feedback-status`，把输出归档进本文件。**仍待**——需要一个真实 board 克隆。
+3. **据结果重估 §7**：回环真跑通 → 延后项的判据是否已到（尤其 U3 问责词汇、U2 决策→任务边）；抽取不达标 → 先修输入再谈其它。部分完成：抽取已验证达标；U2 / U3 判据未到，维持延后。
 
 **明确不做**（直到上述结果到手）：U2、新契约字段、任何 OuSheng schema 改动。
 
@@ -243,5 +243,28 @@ Act：文档回写（本节）；下一轮 Plan 见 §9。
 | 2 | 契约字段抽取 | `9c71d3d` `0373b86` | — |
 | 3 | 驾驶舱可见 + sink 修复 | `14c50f4` `78c10a4` | — |
 | 4 | 可点击过滤 | `6fbb0a8` `cb1229a` | — |
+| 5 | 真实 LLM 验证 + P0 修复 | `6d762d4` `463044e` `3e3ebfc` | — |
+
+---
+
+## 13. PDCA 第 5 轮 · 真实 LLM 验证（维护者提供 deepseek-flash）
+
+**P**：LLM 到位，解锁清单第 1 项。安全前置：key 只经环境变量进进程，不落盘、不进提交、不回显（仓内 grep 核对为零）；MOSS 缺省 `ollama` 档对公网 fail-closed，须显式 `MOSS_LLM_PROFILE=cloud`。环境坑：本机 `http_proxy` **剥离 `Authorization` 头**——三个端点全部 401，直连才成功；httpx 缺省信任 env 代理，跑 LLM 必须 unset 代理变量。
+
+**D**：① 定向探针 5 例（未明示 / 全明示 / 只有目标 / 只有预算 / 对抗：标题像目标、文中明说未定）直打真实 `AgentExtractor.ingest`；② 新旧提示词 A/B——旧版从 `9c71d3d^` 导出加载，ingest 与 agent 两条路径各跑对抗例；③ 全量 `moss eval tests/corpus`，修复前后各一次。
+
+**C**：
+
+- **契约字段（第 2 轮的验证目标）**：4/4 显式例精确抽取，未明示例全空，**零幻觉**；两条路径一致。对抗例目标为空——没有从标题推导。**第 2 轮提示词通过。**
+- agent 路径对抗例：旧提示词**整条决策丢**（`decisions=[]`），新提示词保留决策 + 空契约字段——第 2 轮是改进。ingest 路径对抗例：旧同时产 Decision + Issue（「未明确目标与验收标准」），新只产 Decision。按本体区分，「已决定但缺目标」是决策的治理缺口而非独立 Issue——新行为更正确；记录在案。
+- **暴露预存 P0 缺陷**：稳定性 3 跑 2 败。诊断：LLM 把 `governance_gaps` 写成**字符串列表**，`ParsedResult` 要求 `List[dict]` → 校验失败 → `Extractor` 捕获后**静默返回空结果**——整份文档的决策全部丢失、用户看不到任何错误。旧提示词 3/3 复现，第 2 轮之前就在。
+- **修复**：`ParsedResult` 边界归一（字符串项 → `{"description": s}`，`null → []`）——LLM 的 JSON 是不可信输入，边界负责归一而非拒绝。桩 LLM 锁 T-04 无需网络即复现；真实复跑 3/3 通过。
+- **语料级 before/after**（30 份，同模型）：静默失败 **8 → 0**；决策匹配 **31/50 → 34/50**；title F1 **0.63 → 0.66**（召回 +6，精度 −2）。
+- **首份评估基线入库** `docs/eval/2027-01-01-deepseek-flash.md`：title 0.66 / owner 0.34 / deadline 0.65 / owner_role 0.43 / domain 0.25。
+- **已知局限（不动）**：模型改写标题（「X初稿」→「启动X撰写」）使字符重叠度低于 0.7 对齐阈值——pharma 4 份 0/N 均属此类，非静默失败；绝对值反映 flash 档 + 制药术语 + 严格对齐，是此模型的基线而非回归。MOSS 四关全绿，196 passed + 覆盖率 58.31%。
+
+**A**：MOSS 三笔提交；CHANGELOG / AGENTS；清单第 1 项 ✅。**反事实**：不跑这一轮，每次真实部署都会在模型列出治理缺口时静默丢决策，而三个 Runtime 的回环会从入口处就缺料。
+
+**仍待**：清单第 2 项（真实板回环）。
 
 全部门禁：MOSS ruff / mypy / 架构守卫 / pytest 覆盖率 57%；MoDou ruff / mypy / pytest。
