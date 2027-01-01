@@ -1,0 +1,41 @@
+{
+  "schema_version": "moss-export@1",
+  "generated_at": "2027-01-01T00:00:00+08:00",
+  "generator": "moss 0.2.0",
+  "decisions": [
+    {
+      "id": "270001",
+      "title": "V2.0 周五交付",
+      "goal": "完成 V2.0 版本交付",
+      "owner": "pm",
+      "deadline": "2026-11-27",
+      "status": "OPEN",
+      "raw_statement": "周五完成 V2.0 版本交付。研发负责核心功能……",
+      "acceptance_criteria": [
+        "三类性能指标均附原始数据来源",
+        "完整测试报告"
+      ],
+      "evidence_requirements": [
+        "性能指标附原始数据来源"
+      ],
+      "constraints": [
+        "预算不超过 5 万元",
+        "不改动对外接口"
+      ],
+      "version": "MOSS-DEC-270001@v2"
+    },
+    {
+      "id": "270002",
+      "title": "无契约字段的决策",
+      "goal": null,
+      "owner": null,
+      "deadline": null,
+      "status": "OPEN",
+      "raw_statement": "",
+      "acceptance_criteria": [],
+      "evidence_requirements": [],
+      "constraints": [],
+      "version": "MOSS-DEC-270002@v1"
+    }
+  ]
+}
