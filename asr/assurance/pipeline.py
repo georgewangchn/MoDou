@@ -128,6 +128,19 @@ def _stamp_fingerprints(assessments: list[Assessment], snap, rev: str) -> None:
             a.scope["fingerprint_fallback_subjects"] = sorted(fallbacks)
 
 
+def _recorded_design_owners(snap, subject: str) -> set[str]:
+    """决策的登记受托人：subject 本身是 design 时的 owner，以及把 subject 列入
+    related_items 的 design 的 owner。问责检查以此为记录链（binding_signals ④）。"""
+    owners: set[str] = set()
+    rec = snap.designs.get(subject)
+    if rec is not None and rec.owner:
+        owners.add(rec.owner)
+    for d in snap.designs.values():
+        if subject in d.related_items and d.owner:
+            owners.add(d.owner)
+    return owners
+
+
 async def run_board_assessment(
     board_dir: Path | str,
     rev: str = "HEAD",
@@ -238,6 +251,7 @@ async def run_board_assessment(
                     b, item=subject_item,
                     design_status=(snap.designs[dossier.subject].status
                                    if dossier.subject in snap.designs else ""),
+                    design_owners=_recorded_design_owners(snap, dossier.subject),
                 ))
 
     # Staging dirs we created ourselves are transient scratch; clean them up

@@ -354,3 +354,60 @@ def test_decision_page_reports_only_truly_missing_fields():
     bare = yaml.safe_load(DecisionRecord(decision_id="270002").to_page())
     assert bare["missing_fields"] == sorted(
         {"goal", "acceptance_criteria", "evidence_requirements", "constraints", "deadline", "owner"})
+
+
+def test_design_owner_counts_as_recorded_accountability_chain(tmp_path):
+    """U3（真实板 dry-run 首份证据）：决策 owner 与 item 问责人在真实组织里常合法地不是同一人——
+    高管决策、design owner 领任务。design owner 是决策的登记受托人，计入记录链。"""
+    exp = _write_export(tmp_path / "e.json", [{
+        "id": "D-1", "title": "t", "owner": "george", "raw_statement": "s"}])
+    decisions = load_export(exp)
+    reg = _registry(tmp_path, {"T-1": {"decision_id": "D-1", "version": decisions["D-1"].version}})
+    b = resolve_binding(load_bindings(reg)["T-1"], "T-1", reg, decisions)
+    item = WorkItem(id="T-1", path="work/T-1.yaml", status="doing", accountable_human="pm")
+
+    # 无 design owner：记录链只有 george → 缺口（旧行为，且正确）
+    assert any(s.code == "AUTHORIZATION_GAP" for s in binding_signals(b, item=item))
+    # design owner pm 是登记受托人 → 记录链 {george, pm} 覆盖 pm → 无缺口
+    assert binding_signals(b, item=item, design_owners={"pm"}) == []
+    # 问责人连 design owner 都不是 → 缺口保留，摘要列出记录链让评佃员看出谁被排除
+    outsider = WorkItem(id="T-1", path="work/T-1.yaml", status="doing", accountable_human="lisi")
+    (gap,) = binding_signals(b, item=outsider, design_owners={"pm"})
+    assert gap.code == "AUTHORIZATION_GAP" and "handoff unrecorded" in gap.summary
+    assert "george" in gap.summary and "pm" in gap.summary
+
+
+def test_pipeline_item_signal_honours_design_owner(tmp_path):
+    from asr.assurance.pipeline import run_board_assessment
+    from asr.assurance.store import AssessmentStore
+
+    board = build_board(tmp_path / "b")
+    exp = _write_export(tmp_path / "e.json", [{
+        "id": "D-1", "title": "t", "owner": "george", "raw_statement": "s"}])
+    decisions = load_export(exp)
+    reg = _registry(tmp_path, {"T-101": {"decision_id": "D-1",
+                                         "version": decisions["D-1"].version}})
+
+    def decision_page(store_dir):
+        store = AssessmentStore(store_dir)
+        with patch("asr.assurance.pipeline.assess_dossier", side_effect=_fake):
+            report = asyncio.run(run_board_assessment(
+                board_dir=board, no_llm=False, store=store,
+                bindings_file=reg, decision_export=exp, items=["T-101"]))
+        a = next(a for a in report.assessments if a.subject == "T-101")
+        text = (store_dir / f"{a.assessment_id}.dossier.md").read_text()
+        return text.split("===== PAGE decision/T-101 =====")[1]
+
+    # fixture：design owner=data，T-101 问责=pm，决策 owner=george → pm ∉ {george, data} → 缺口
+    assert "AUTHORIZATION_GAP" in decision_page(tmp_path / "s1")
+    # design owner 改为 pm（登记受托人）→ 记录链覆盖 → 无缺口
+    dmd = board / ".ousheng/designs/layered/design.md"
+    dmd.write_text(dmd.read_text().replace("owner: data", "owner: pm", 1))
+    # 快照走 git show <rev>:，读的是 git 不是工作树——改动必须提交才进快照
+    import os
+    import subprocess
+    env = {**os.environ, "GIT_AUTHOR_NAME": "pm", "GIT_AUTHOR_EMAIL": "pm@x",
+           "GIT_COMMITTER_NAME": "pm", "GIT_COMMITTER_EMAIL": "pm@x"}
+    subprocess.run(["git", "-C", str(board), "commit", "-qam", "design owner → pm"],
+                   check=True, env=env)
+    assert "AUTHORIZATION_GAP" not in decision_page(tmp_path / "s2")

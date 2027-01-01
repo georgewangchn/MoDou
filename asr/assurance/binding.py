@@ -120,7 +120,8 @@ def resolve_binding(entry: dict, subject: str, registry_path: Path,
 
 def binding_signals(binding: DecisionBinding, item=None,
                     design_status: str = "",
-                    today: str | None = None) -> list:
+                    today: str | None = None,
+                    design_owners: set[str] | frozenset[str] = frozenset()) -> list:
     """Deterministic decision-layer facts (candidates, never verdicts).
 
     ① version drift: the bound decision moved since binding — the task may be
@@ -129,8 +130,12 @@ def binding_signals(binding: DecisionBinding, item=None,
        subject is not done.
     ③ deadline conflict: the item promises a later due date than the
        decision's deadline allows.
-    ④ accountability mismatch: the decision names an owner the item's
-       accountable human disagrees with — an unrecorded handoff.
+    ④ accountability mismatch: the item's accountable human is outside the
+       decision's *recorded chain* — {decision owner} ∪ {owners of the designs
+       bound to this decision}. The design owner is the decision's recorded
+       delegate; the common delegation shape (executive decides, design owner
+       leads delivery) is NOT a gap. Only an accountable human recorded
+       nowhere in the chain is. Independent of deadline presence.
     """
     from asr.assurance.checks import CheckSignal
 
@@ -147,9 +152,20 @@ def binding_signals(binding: DecisionBinding, item=None,
                      f"the acceptance basis moved under the task; re-bind or "
                      f"re-verify against the new version"),
             evidence_refs=refs))
-    if d is None or not d.deadline:
+    if d is None:
         return sig
     if item is not None:
+        chain = {x for x in (d.owner, *design_owners) if x}
+        if item.accountable_human and chain and item.accountable_human not in chain:
+            sig.append(CheckSignal(
+                code="AUTHORIZATION_GAP",
+                summary=(f"decision {d.decision_id} recorded chain is "
+                         f"{', '.join(sorted(chain))} but {item.id} "
+                         f"accountable_human is {item.accountable_human} "
+                         f"— handoff unrecorded"),
+                evidence_refs=refs))
+        if not d.deadline:
+            return sig
         if item.status not in ("done", "cancelled"):   # cancelled ≠ late
             t = today or datetime.now(UTC).date().isoformat()
             if t > d.deadline:
@@ -166,15 +182,7 @@ def binding_signals(binding: DecisionBinding, item=None,
                          f"than decision {d.decision_id} deadline "
                          f"{d.deadline}"),
                 evidence_refs=refs))
-        if d.owner and item.accountable_human and \
-                d.owner != item.accountable_human:
-            sig.append(CheckSignal(
-                code="AUTHORIZATION_GAP",
-                summary=(f"decision {d.decision_id} owner is {d.owner} but "
-                          f"{item.id} accountable_human is "
-                          f"{item.accountable_human} — handoff unrecorded"),
-                evidence_refs=refs))
-    elif design_status and design_status not in ("agreed", "decided") \
+    elif design_status and d.deadline and design_status not in ("agreed", "decided") \
             and (today or datetime.now(UTC).date().isoformat()) > d.deadline:
         sig.append(CheckSignal(
             code="DEADLINE_BREACH",
