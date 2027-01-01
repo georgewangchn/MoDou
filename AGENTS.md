@@ -30,6 +30,7 @@ CLI 子命令：`init` / `doctor` / `run`（收敛插件）、`assess`（独立�
 
 - `asr/` — 核心包：`__init__.py`（公共 API 面 v1：`import asr` → `assess`/`Assessment`/四态）、`assurance/`（独立评估引擎：assessor/pipeline/grading/watch/writeback/board_model/decision_feedback 等）、`agents/`（builder/tester/analyzer/opencode_backend）、`controller/convergence.py`（控制论收敛）、`cli/main.py`（CLI 入口）、`adapters/base.py`（组织运行时协议+注册表）与 `adapters/ousheng/`（唯一知道 board 格式的防腐层）、`plugins.py`+`verifiers/`（Verifier SDK 与内置插件）、`git_read.py`（中立 git 只读工具）、`config|events|dag|patch|spec|memory/`
 - `tests/` — 全部测试（顶层，`asr/tests/` 只是残留 `__pycache__`，无测试）；`board_fixture.py` 与 `fake_mcp_server.py` 是 board 系列测试的关键 fixture
+- `scripts/loop_dryrun.sh` — 三 Runtime 回环真实板 dry-run harness：真实 `ousheng` 造板 → MOSS 导出 → `board-assess` → 反馈 → `feedback-import`。需要 `OUS` / `MOSS_PY` / `MOSS` / `ASR` 四个路径；`LLM=1` + `DEEPSEEK_API_KEY` 开语义层。有 `http_proxy` 的机器先 unset（代理会剥离 Authorization 头）
 - `docs/MODOU_OuSheng_偏差分析集成方案.md` — 模式 C 设计基线（Final 1.0，设计冻结）
 - `AI Software runtime(ASR)技术报告.md` — 技术报告 v2.0（文件名为历史外链，勿改名）
 - `.modou/` — 模式 C 运行数据（assessments 档案、calibration、quality-ledger、PMMARK.md 抽检清单），未跟踪，勿提交

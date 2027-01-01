@@ -3,6 +3,24 @@
 本项目的全部显著变更记录在此。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 新增
+
+- **真实板 dry-run harness** `scripts/loop_dryrun.sh`：用真实 `ousheng` 二进制按协议造一块 board
+  （写入门 / 状态机 / 证据硬验证全过），然后 MOSS 导出 → `board-assess`（只读）→ 反馈信封 →
+  `moss feedback-import` → `feedback-status`，一条命令跑通三 Runtime 回环。场景确定性命中
+  真实 `git_commit`（RESOLVED）/ 悬空 `test_result` / 在做逾期 / `due_on` 晚于决策截止 /
+  决策 owner≠item 问责。`LLM=1 DEEPSEEK_API_KEY=…` 开语义层（key 只经环境变量进 `$E/stage/
+  opencode.json`，脚本退出即删）。维护者清单第 2 项（真实回环）由此完成，见评估文档 §14。
+
+### 修复
+
+- `DecisionRecord.to_page()` 把**实际存在**的 `deadline` / `owner` 列进 `missing_fields`——
+  `known` 只从四个契约字段算，而 missing 的全集含这两个字段。案卷对评佃员说「基准缺期限」而
+  实际有，会诱发错误的 `BASELINE_DEFICIENT`。真实板 dry-run 暴露；`missing_fields` 现在只报
+  真正缺失的字段。
+
 ## [3.7.0] — 2026-12-27
 
 主题：**P9 统一测试集对账**——T01–T20 覆盖矩阵入 README（覆盖 10 ·

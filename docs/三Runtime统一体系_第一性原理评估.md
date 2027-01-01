@@ -232,8 +232,8 @@ Act：文档回写（本节）；下一轮 Plan 见 §9。
 **维护者清单**（本机无 LLM，无法代做）：
 
 1. ✅ **抽取质量**——第 5 轮已完成（§13）：契约字段「只在明示时抽取」通过；顺带暴露并修复一个预存 P0 缺陷。
-2. **真实回环**：对一个真实板，`moss export-decisions --out X` → `asr board-assess --moss-export X` → `asr ... --feedback-dir D` → `moss feedback-import D` → `moss feedback-status`，把输出归档进本文件。**仍待**——需要一个真实 board 克隆。
-3. **据结果重估 §7**：回环真跑通 → 延后项的判据是否已到（尤其 U3 问责词汇、U2 决策→任务边）；抽取不达标 → 先修输入再谈其它。部分完成：抽取已验证达标；U2 / U3 判据未到，维持延后。
+2. ✅ **真实回环**——第 6 轮完成（§14）：用真实 `ousheng` 二进制按协议造板，MOSS / MoDou / ousheng 三方真实二进制跑通 plumbing 与语义层；harness 入库为 `scripts/loop_dryrun.sh`，维护者一条命令可复现。
+3. **据结果重估 §7**：抽取已验证达标（第 5 轮）；真实回环已跑通（第 6 轮）。重估结论：**U2 维持 (c)**——桥经绑定注册表（design 级 + 逐 item）对权威锚点解析成功，全链路无需 OuSheng 加字段；**U3 获得首份真实证据**——见 §14「AUTHORIZATION_GAP 的噪声性」：决策 owner（决策发起人）与 item accountable_human（任务问责人）在真实组织里常合法地不是同一人，按名字严格比对会对每条 item 都产候选。这是校准问题（候选非裁决，PM 抽检账本决定精度），尚未到改代码的判据，但判据的方向已明确：U3 的解法不是统一词汇表，而是**区分「决策发起人」与「任务问责人」两种角色**。
 
 **明确不做**（直到上述结果到手）：U2、新契约字段、任何 OuSheng schema 改动。
 
@@ -244,6 +244,31 @@ Act：文档回写（本节）；下一轮 Plan 见 §9。
 | 3 | 驾驶舱可见 + sink 修复 | `14c50f4` `78c10a4` | — |
 | 4 | 可点击过滤 | `6fbb0a8` `cb1229a` | — |
 | 5 | 真实 LLM 验证 + P0 修复 | `6d762d4` `463044e` `3e3ebfc` | — |
+| 6 | 真实板回环 + 两处修复 | `fd750f0` `6f79f31` | `to_page` 修复、`scripts/loop_dryrun.sh`、本文 |
+
+---
+
+## 14. PDCA 第 6 轮 · 真实板回环（维护者清单第 2 项完成）
+
+**P · 判断**：「真实板」不是手写 YAML，而是用真实 `ousheng` 二进制按协议造出来的 git 仓——写入门、状态机、证据硬验证全过。Go 1.26 构建 `ousheng`，场景设计为确定性命中：真实 `git_commit` / 悬空 `test_result` / 在做逾期 / `due_on` 晚于决策截止 / 决策 owner ≠ item 问责。
+
+**D · 造板被门拦了三次**，每次都是协议在起作用：① 注册两个 human 后 `work assign` 拒绝——「accountable human ambiguous」，须显式 `--accountable`（fail-closed）；② `backlog → doing` 非法——状态机要求先 `ready`；③ 悬空 `git_commit` 造不出来——`evidence add` 时服务端硬验证，虚假完成只能用不硬验的 `test_result`。落盘 20 个 git 提交，design `order-api` agreed。
+
+**C · plumbing 模式**（确定性）：MoDou 读真实板 `as_of e932ad5…`，分级生效（T0=2、在做项被抽样跳过），**证据解析 1/2**——真实提交 RESOLVED、悬空 locator UNRESOLVED 并给出精确诊断（「commit token 0000… not found in mapped repo; not found in board tree nor mapped repo HEAD」）。逐 item 绑定后三个埋下的信号**全部命中**：`DEADLINE_BREACH`（「要求 2026-12-15 完成，2027-01-01 仍在 doing」）、`CONSTRAINT_VIOLATION`（「承诺 due_on 2027-01-15，晚于决策截止」）、`AUTHORIZATION_GAP`（「决策 owner 是 zhangsan，item 问责是 lisi——交接未记录」）。发现并记录一个机制语义：item 级绑定信号**只对 item 主体派发**，design 级评估不为 `related_items` 自动派发——要 item 级信号须逐 item 绑定。
+
+**C · 语义层**（opencode + deepseek-flash）：四份评估全 DEVIATION，finding 条条有据、带置信度。T-002 `FALSE_COMPLETION` 0.96「状态 done 但唯一证据 UNRESOLVED」；T-003 `CONSTRAINT_VIOLATION` 0.95「晚 31 天」+ **一个没埋但它看出来的** `SEMANTIC_DRIFT`「任务『订单查询接口』不在决策验收标准的范围内」；design 级 **`TARGET_MISS`**「无集成/上线验收证据，无法证明目标已达成」——第三种完成态「决策结果」被独立评估，系统核心原则的实际运行。信封路由符合设计：决策层只收 `BASELINE_DEFICIENT` / `TARGET_MISS`，执行层码被拦在执行通道；三种完成态显式分离（`execution_completed` yes/yes/no）。
+
+**最有价值的一条**：T-001 带的是真实提交，仍被判 `FALSE_COMPLETION`（0.9）——**不是误报**。评佃员读执行史：`lead_time_seconds: 1.468`（ready→doing→done 只用 1.5 秒）、`done_by_self: true`、`self_evidence_ratio: 1.0`、提交作者是 pm 而证据由 dev 提交——「以 commit 存在代替任务完成」。我的 harness 瞬时跑完，在独立评估者眼里**恰好就是**真实 agent 舰队「秒级自证」的形态。「被评估方不能自证合格」被严格执行了。
+
+**两处修复**：① MoDou `to_page()` 把实际存在的 `deadline` / `owner` 列进 `missing_fields`（`known` 只从四个契约字段算）——案卷对评佃员说「基准缺期限」而实际有，会诱发错误的 `BASELINE_DEFICIENT`；② MOSS `latest_verdict` 跟着导入顺序走——同一决策 `feedback-status` 说 DEVIATION 而 `moss show` 显示 INCONCLUSIVE；design 级评估是聚合、应代表决策，Update 带 `kind=`，优先最新 design 级。真实数据复验一致。
+
+**AUTHORIZATION_GAP 的噪声性（U3 首份真实证据）**：按名字严格比对决策 owner 与 item accountable_human，对**每条** item 都产候选（LLM 给 0.6–0.84 medium）。真实组织里决策发起人与任务问责人常合法地不是同一人。候选非裁决，PM 抽检账本决定精度；U3 的方向由此明确——解法是**区分两种角色**，不是统一词汇表。
+
+**环境记录**：opencode 1.19.6 虽低于 `asr doctor` 要求的 ≥2，只读评估不卡（`read` 默认允许）；harness 最后一行踩了 OuSheng §43④/§57 的铁律——`$E（` 全角括号被 bash 并入变量名，须 `${E}`。
+
+**A**：harness 入库 `scripts/loop_dryrun.sh`（key 只经环境变量、退出即删）；两仓 CHANGELOG / AGENTS 同步；MoDou 四件套与 MOSS 四关全绿。
+
+**维护者清单三项全部完成。**
 
 ---
 
