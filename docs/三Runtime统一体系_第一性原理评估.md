@@ -193,17 +193,36 @@ Act：文档回写（本节）；下一轮 Plan 见 §9。
 
 ---
 
-## 10. 下一轮 Plan（PDCA 第 3 轮）
+## 10. PDCA 第 3 轮 · 驾驶舱可见的回环度量
 
-**判断**：回环可观测了，但只在 CLI 里——`moss feedback-status` 要有人去敲。驾驶舱状态栏显示决策总数 / 高危 / 超期 / 已完成，**唯独没有「DONE 但未经独立评估」**。
+**P · 判断**：回环可观测了，但只在 CLI 里——`moss feedback-status` 要有人去敲。驾驶舱状态栏显示决策总数 / 高危 / 超期 / 已完成，**唯独没有「DONE 但未经独立评估」**。
 
 **反事实**：PM 日常看驾驶舱不开 CLI → 这个数字从未被看见 → 回环在实践中未被观测 → 「可衡量」沦为装饰。李彦宏的度量之所以驱动进化，是因为它在实时看板上。
 
-**Plan**：
-- **D**：`/api/dashboard` 或状态接口带 `acceptance` 块（复用 `feedback_import.acceptance_summary`，不在 Web 层重算）；驾驶舱状态栏加「未经评估 N」，N>0 时高亮；决策详情面板已有「MoDou 验收」行的 Web 对应物。
-- **C**：`/api/dashboard` 契约测试（结构，非文案）；RBAC 范围裁剪下计数正确（owner 只看自己的）；无反馈时 N == 0 不渲染噪音。
-- **A**：CHANGELOG；本文回写第 3 轮。
+**前置（维护者）**：第 2 轮的 LLM eval 抽检结果——驾驶舱工作与抽取质量正交，不等它，先行。
 
-**前置（维护者）**：第 2 轮的 LLM eval 抽检结果——若抽取质量不达标，第 3 轮先回调提示词措辞。
+**D · 执行**（MOSS）：`/api/dashboard` 带 `acceptance` 块——`AcceptanceSummary` 加 `latest`（决策 → 最新结论）映射，在 `_engine_view` 的 RBAC 裁剪视图上计算，Web 层不重算；`/api/decisions/{id}` 带 `acceptance.latest_verdict`。状态栏加「未经评估 N」，N>0 红色、N=0 灰色不渲染噪音；详情面板加「MoDou 验收」行（PASS 绿 / 其它黄）；更新时间线把 `source=modou` 标为独立来源。
+
+**自审发现并修复**：M7 新增了从**反馈文件**到 Update 的摄入路径，而详情面板更新时间线渲染 `u.content` **未转义**（预存 sink）。新 source 接上既有 sink = 新暴露面——信封里的 `subject` / `correlation_id` / finding 码都会流入 `content`。修 sink：`esc(u.content)`。
+
+**C · 检查**：T-13 三条——`/api/dashboard` 契约（结构五键、无反馈零计数、有反馈计数与 `latest` 映射）/ **RBAC 裁剪下计数正确**（owner 只看见自己那条，别人的反馈不进他的分母）/ 详情 `latest_verdict` 有无。MOSS 192 passed + 覆盖率 57.83%，四关全绿。
+
+**A · 处置**：CHANGELOG / AGENTS / README 同步；本文回写；§11 交棒。
+
+---
+
+## 11. 下一轮 Plan（PDCA 第 4 轮）——先验证，再建
+
+**判断**：回环在结构、可观测、输入三方面都闭合了。三轮建设下来的每一步都是合成数据上的验证——**它从未在真实数据上跑过**：真实 LLM 抽取的契约字段质量未知（第 2 轮残余），真实板上的 MoDou 评估未经实测。
+
+**反事实**：继续加功能而不验证 → 在未经验证的地基上叠楼 → 第 2 轮的提示词若抽取不达标，第 3 轮的驾驶舱显示的就是噪音的分母。「可衡量 + Looping」的前提是衡量对象是真的。
+
+**Plan**：
+- **前置（维护者，本轮唯一阻塞）**：在有 LLM 的环境跑 `moss eval tests/corpus` + 人工抽检 5 份纪要；在一个真实板上跑 `board-assess --moss-export <真实导出>` → `feedback-import` → `feedback-status`。
+- **D（可先行，小）**：状态栏「未经评估」可点击 → 过滤看板只显示 DONE 且未评估的决策。反事实：PM 看见 N=3 却要自己找是哪三条 → 大概率不找。
+- **C**：过滤行为的 Web 测试；真实跑的证据（eval 报告 + 抽检记录）归档进本文件。
+- **A**：据真实数据决定下一方向——抽取不达标则回调提示词；回环真跑通则 §7 的延后项重估判据。
+
+**明确不做**：U2（判据未到）、新契约字段、任何 OuSheng schema 改动。
 
 全部门禁：MOSS ruff / mypy / 架构守卫 / pytest 覆盖率 57%；MoDou ruff / mypy / pytest。
