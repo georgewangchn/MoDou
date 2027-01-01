@@ -335,3 +335,22 @@ def test_malformed_deadline_is_blanket_with_warning(tmp_path):
     assert d.deadline == ""
     assert any("25/12/2026" in w and "not YYYY-MM-DD" in w for w in d.field_warnings)
     assert "field_warnings" in d.to_page()
+
+
+def test_decision_page_reports_only_truly_missing_fields():
+    """真实板 dry-run 暴露：deadline/owner 存在却被 to_page 列进 missing_fields——
+    known 只从四个契约字段算，而 missing 的全集含 deadline/owner。案卷对评佃员说
+    「基准缺期限」而实际有，会诱发错误的 BASELINE_DEFICIENT。"""
+    import yaml
+
+    from asr.assurance.decision_model import DecisionRecord
+
+    page = yaml.safe_load(
+        DecisionRecord(decision_id="270001", goal="目标", owner="pm",
+                       deadline="2026-12-15").to_page())
+
+    assert page["deadline"] == "2026-12-15" and page["owner"] == "pm"
+    assert page["missing_fields"] == ["acceptance_criteria", "constraints", "evidence_requirements"]
+    bare = yaml.safe_load(DecisionRecord(decision_id="270002").to_page())
+    assert bare["missing_fields"] == sorted(
+        {"goal", "acceptance_criteria", "evidence_requirements", "constraints", "deadline", "owner"})

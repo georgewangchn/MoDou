@@ -62,7 +62,7 @@ class DecisionRecord:
         every field it does NOT have — honesty over completeness."""
         known = [f for f in (
             "goal", "acceptance_criteria", "evidence_requirements",
-            "constraints") if getattr(self, f)]
+            "constraints", "deadline", "owner") if getattr(self, f)]
         return yaml.safe_dump({
             "decision_id": self.decision_id,
             "version": self.version,
