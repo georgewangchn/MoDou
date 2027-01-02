@@ -7,7 +7,26 @@
 
 ### 新增
 
-- **真实板 dry-run harness** `scripts/loop_dryrun.sh`：用真实 `ousheng` 二进制按协议造一块 board
+- **万场景模拟套件 `scripts/sim10k/`**（报告 `docs/模拟报告_万场景.md`）：
+  - `run.py`：10000 块语法生成的板过严格解码器与七个信号函数，与**独立编写的 oracle** 逐项比对
+    ——修后 25468 个埋下信号 0 漏检 / 0 误报 / 0 崩溃。首次运行抓到 `AUTHORIZATION_GAP` R=0.757。
+  - `fuzz.py`：30000 对抗输入打解码器 / 导出 adapter / 反馈导入——修前三轨共 385 处失败，修后 CLEAN。
+  - `narrative_llm.py`：180 篇叙事改写文本 × 真实 LLM（崩溃 0、标题规范 158/158、明示召回 79/81、
+    零编造），及决定性实验：换说法重提 **`candidate_matches` 对齐 26/26 vs 标题分去重 8/26**。
+  - 固定种子，可复现。
+
+### 修复
+
+- **`AUTHORIZATION_GAP` 把 draft 作者当成决策受托人**（万板模拟暴露）：`_recorded_design_owners`
+  此前不分 design 状态一律计入 owner。draft 没过拍板门，其作者只是提案人——只有
+  agreed / decided / superseded（曾经过门）的 design owner 入记录链。
+- **解码器裸异常**（万次模糊暴露，243 处）：PyYAML 把未加引号的 `2026-13-45` 当隐式日期构造抛
+  裸 `ValueError`；`_parse_work_item` 的 `int()` 与列表迭代无护栏。修：`_load_yaml` 接住构造器
+  异常；`_parse_work_item` 全体转换护栏，`contract` / `human_ack` / `depends_on` / `related_to` /
+  `evidence` 类型违规一律 `SnapshotError`——契约是 fail-loud 的 BLOCKED，不是未分类异常。
+- **导出 adapter 列表字段**（142 处崩溃 + dict 静默迭代键）：非字串标量 → `TypeError`，dict →
+  静默造键。`_as_str_list` 与 MOSS `as_str_list` 同规则：假值 → `[]`，非列表真值 → `[str(v)]`。
+- **`AUTHORIZATION_GAP` 按记录链判定，且不再依赖决策有无截止日**（U3 角色分离，真实板 dry-run
   （写入门 / 状态机 / 证据硬验证全过），然后 MOSS 导出 → `board-assess`（只读）→ 反馈信封 →
   `moss feedback-import` → `feedback-status`，一条命令跑通三 Runtime 回环。场景确定性命中
   真实 `git_commit`（RESOLVED）/ 悬空 `test_result` / 在做逾期 / `due_on` 晚于决策截止 /
@@ -16,6 +35,9 @@
 
 ### 修复
 
+- **真实板 dry-run harness** `scripts/loop_dryrun.sh`：用真实 `ousheng` 二进制按协议造一块 board
+  （写入门 / 状态机 / 证据硬验证全过），然后 MOSS 导出 → `board-assess`（只读）→ 反馈信封 →
+  `moss feedback-import` → `feedback-status`，一条命令跑通三 Runtime 回环。
 - **`AUTHORIZATION_GAP` 按记录链判定，且不再依赖决策有无截止日**（U3 角色分离，真实板 dry-run
   首份证据）。此前是 `decision.owner != item.accountable_human` 的严格不等——决策发起人与任务
   问责人在真实组织里常合法地不是同一人（高管决策、design owner 领任务），最常见的委派形态
