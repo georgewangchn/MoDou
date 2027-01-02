@@ -128,15 +128,19 @@ def _stamp_fingerprints(assessments: list[Assessment], snap, rev: str) -> None:
             a.scope["fingerprint_fallback_subjects"] = sorted(fallbacks)
 
 
+_DELEGATING_DESIGN_STATUSES = ("agreed", "decided", "superseded")
+
+
 def _recorded_design_owners(snap, subject: str) -> set[str]:
     """决策的登记受托人：subject 本身是 design 时的 owner，以及把 subject 列入
-    related_items 的 design 的 owner。问责检查以此为记录链（binding_signals ④）。"""
+    related_items 的 design 的 owner。问责检查以此为记录链（binding_signals ④）。
+    只算过了拍板门的 design（agreed / decided / superseded——superseded 曾经过门）；
+    draft / withdrawn 没过 human 门，其作者只是提案人，不是受托人（万板模拟 §18 暴露）。"""
     owners: set[str] = set()
-    rec = snap.designs.get(subject)
-    if rec is not None and rec.owner:
-        owners.add(rec.owner)
-    for d in snap.designs.values():
-        if subject in d.related_items and d.owner:
+    for topic, d in snap.designs.items():
+        if d.status not in _DELEGATING_DESIGN_STATUSES or not d.owner:
+            continue
+        if topic == subject or subject in d.related_items:
             owners.add(d.owner)
     return owners
 

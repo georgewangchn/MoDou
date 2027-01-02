@@ -119,3 +119,20 @@ def test_real_board_nested_project_yaml(tmp_path):
     _git(board, "commit", "-q", "-m", "nested project.yaml")
     snap = load_snapshot(board)
     assert snap.project.get("id") == "tide-datax"
+
+
+def test_malformed_yaml_values_raise_snapshot_error_not_bare_exceptions():
+    """万次模糊暴露：PyYAML 把未加引号的 2026-13-45 当隐式日期构造 → 裸 ValueError；
+    _parse_work_item 的 int()/列表迭代无护栏 → ValueError/TypeError。契约是 fail-loud 的
+    SnapshotError（board-assess 走 BLOCKED），不是未分类异常。"""
+    from asr.adapters.ousheng.snapshot import SnapshotError, _load_yaml, _parse_work_item
+
+    with pytest.raises(SnapshotError):
+        _load_yaml("due_on: 2026-13-45", "work/T-001.yaml")
+    base = {"schema_version": 2, "id": "T-001", "type": "task", "title": "t"}
+    for bad in ({"schema_version": "x"}, {"revision": "abc"}, {"depends_on": 5},
+                {"related_to": {"a": 1}}, {"evidence": 7}, {"contract": [1]}):
+        with pytest.raises(SnapshotError):
+            _parse_work_item("work/T-001.yaml", {**base, **bad})
+    # 合法形状照常
+    assert _parse_work_item("work/T-001.yaml", {**base, "depends_on": ["T-002"], "revision": 3}).revision == 3

@@ -42,3 +42,19 @@ def test_toplevel_metadata_is_tolerated():
     # generated_at / generator 是 MOSS 侧顶层元数据，adapter 只读 schema_version 与 decisions
     data = load_export(FIXTURE)
     assert len(data) == 2
+
+
+def test_list_field_given_scalar_or_dict_is_coerced_not_crashed(tmp_path):
+    """万次模糊暴露：列表字段给成 float/bool/int → TypeError not iterable；给成 dict → 静默迭代键。
+    边界归一：非列表一律包成单元素 [str(v)]，与 MOSS 的 as_str_list 对称；永不崩、永不静默造键。"""
+    import json
+    p = tmp_path / "x.json"
+    p.write_text(json.dumps({"schema_version": "moss-export@1", "decisions": [
+        {"id": "a", "constraints": 3.14}, {"id": "b", "acceptance_criteria": {"k": "v"}},
+        {"id": "c", "evidence_requirements": False}]}), encoding="utf-8")
+
+    recs = load_export(p)
+
+    assert recs["a"].constraints == ["3.14"]
+    assert recs["b"].acceptance_criteria == ["{'k': 'v'}"]
+    assert recs["c"].evidence_requirements == []   # 假值 → []，同 MOSS as_str_list

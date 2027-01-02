@@ -43,6 +43,16 @@ class ExportError(AdapterError):
     """Raised when the decision export cannot be loaded fail-loud."""
 
 
+def _as_str_list(value) -> list[str]:
+    """列表字段归一（与 MOSS models.as_str_list 同规则）：假值 → []；非列表真值 → [str(v)]。
+    此前非字串标量 → TypeError、dict → 静默迭代键（万次模糊暴露）。永不崩、永不静默造键。"""
+    if not value:
+        return []
+    if isinstance(value, list):
+        return [str(x) for x in value]
+    return [str(value)]
+
+
 def _entry(d: dict, source: Path) -> DecisionRecord:
     did = str(d.get("id") or d.get("decision_id") or "").strip()
     if not did:
@@ -63,10 +73,7 @@ def _entry(d: dict, source: Path) -> DecisionRecord:
     rec.status = str(d.get("status") or "")
     rec.raw_statement = str(d.get("raw_statement") or d.get("description") or "")
     for f in _STR_LIST_FIELDS:
-        val = d.get(f) or []
-        if isinstance(val, str):
-            val = [val]
-        setattr(rec, f, [str(x) for x in val])
+        setattr(rec, f, _as_str_list(d.get(f)))
     rec.available_fields = sorted(
         k for k in ("title", "goal", "owner", "deadline", "status",
                     "raw_statement", *_STR_LIST_FIELDS)

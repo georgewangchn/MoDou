@@ -80,7 +80,8 @@ def _read_file(board_dir: Path, rev: str, path: str) -> str:
 def _load_yaml(text: str, path: str) -> dict:
     try:
         data = yaml.safe_load(text)
-    except yaml.YAMLError as e:
+    except (yaml.YAMLError, ValueError, TypeError) as e:
+        # ValueError：PyYAML 把未加引号的 2026-13-45 当隐式日期构造失败（万次模糊暴露）
         raise SnapshotError(f"YAML parse error in {path}: {e}") from e
     if data is None:
         return {}
@@ -90,6 +91,15 @@ def _load_yaml(text: str, path: str) -> dict:
 
 
 def _parse_work_item(path: str, data: dict) -> WorkItem:
+    try:
+        return _parse_work_item_inner(path, data)
+    except SnapshotError:
+        raise
+    except (ValueError, TypeError) as e:
+        raise SnapshotError(f"{path}: malformed field value: {e}") from e
+
+
+def _parse_work_item_inner(path: str, data: dict) -> WorkItem:
     item = WorkItem(id=str(data.get("id") or Path(path).stem), path=path)
     item.schema_version = int(data.get("schema_version") or 0)
     if item.schema_version != SUPPORTED_WORK_SCHEMA:
@@ -110,12 +120,18 @@ def _parse_work_item(path: str, data: dict) -> WorkItem:
     item.detected_by = str(data.get("detected_by") or "")
     desc = data.get("description")
     item.description = str(desc) if desc else ""
+    for field_name in ("depends_on", "related_to", "evidence"):
+        raw = data.get(field_name)
+        if raw is not None and not isinstance(raw, list):
+            raise SnapshotError(f"{path}: {field_name} must be a list, got {type(raw).__name__}")
     item.depends_on = [str(x) for x in (data.get("depends_on") or [])]
     item.related_to = [str(x) for x in (data.get("related_to") or [])]
-    contract = data.get("contract")
-    item.contract = dict(contract) if isinstance(contract, dict) else {}
-    ack = data.get("human_ack")
-    item.human_ack = dict(ack) if isinstance(ack, dict) else None
+    for field_name in ("contract", "human_ack"):
+        raw = data.get(field_name)
+        if raw is not None and not isinstance(raw, dict):
+            raise SnapshotError(f"{path}: {field_name} must be a mapping, got {type(raw).__name__}")
+    item.contract = dict(data["contract"]) if data.get("contract") is not None else {}
+    item.human_ack = dict(data["human_ack"]) if data.get("human_ack") is not None else None
     for ev in data.get("evidence") or []:
         if not isinstance(ev, dict):
             continue
